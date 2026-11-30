@@ -51,8 +51,8 @@ const report = (over: Partial<ExpenseClaimsReport> = {}): ExpenseClaimsReport =>
   statusBreakdown: [{ status: "APPROVED", count: 10, averageDaysPending: 2 }],
   entityBreakdown: [
     {
-      businessEntity: "WSO2-LK",
-      legalName: "WSO2 Lanka (Pvt) Ltd",
+      businessEntity: "EXAMPLE-LK",
+      legalName: "Example Entity Ltd",
       claimCount: 10,
       totalValue: 1000,
       averageClaimValue: 100,
@@ -74,8 +74,8 @@ const report = (over: Partial<ExpenseClaimsReport> = {}): ExpenseClaimsReport =>
   ],
   employeeBreakdown: [
     {
-      employeeEmail: "kasun@wso2.com",
-      employeeName: "Kasun Perera",
+      employeeEmail: "employee@example.com",
+      employeeName: "Test Employee",
       claimCount: 10,
       pendingCount: 1,
       claimsPerMonth: 2.5,
@@ -83,7 +83,7 @@ const report = (over: Partial<ExpenseClaimsReport> = {}): ExpenseClaimsReport =>
     },
   ],
   availableSalesRegions: ["APAC"],
-  availableEmployees: [{ employeeEmail: "ann@wso2.com", employeeName: "Ann Silva" }],
+  availableEmployees: [{ employeeEmail: "other@example.com", employeeName: "Other Employee" }],
   ...over,
 });
 
@@ -126,20 +126,20 @@ describe("buildExpenseReportCsv", () => {
       report(),
       filters({
         period: "Quarterly",
-        entity: "WSO2 Lanka (Pvt) Ltd",
+        entity: "Example Entity Ltd",
         region: "APAC",
         category: "Travel",
-        employee: "kasun@wso2.com",
+        employee: "employee@example.com",
         status: "APPROVED",
       }),
       "Employee",
     );
 
     expect(csv).toContain("Period,Quarterly");
-    expect(csv).toContain("Business entity,WSO2 Lanka (Pvt) Ltd");
+    expect(csv).toContain("Business entity,Example Entity Ltd");
     expect(csv).toContain("Sales region,APAC");
     expect(csv).toContain("Category,Travel");
-    expect(csv).toContain("Employee,kasun@wso2.com");
+    expect(csv).toContain("Employee,employee@example.com");
     // The filter bar's wording, not the raw enum.
     expect(csv).not.toContain("Status,APPROVED");
     expect(csv).toMatch(/^Status,.+$/m);
@@ -174,7 +174,7 @@ describe("buildExpenseReportCsv", () => {
     const csv = buildExpenseReportCsv(report(), filters(), "Employee");
 
     expect(csv).toContain("CLAIMS BY EMPLOYEE");
-    expect(csv).toContain("Kasun Perera,kasun@wso2.com,10,1,2.5,1000");
+    expect(csv).toContain("Test Employee,employee@example.com,10,1,2.5,1000");
     expect(csv).not.toContain("CLAIMS BY BUSINESS ENTITY");
     expect(csv).not.toContain("MONTHLY BREAKDOWN BY EXPENSE TYPE");
   });
@@ -183,7 +183,7 @@ describe("buildExpenseReportCsv", () => {
     const csv = buildExpenseReportCsv(report(), filters(), "Business Entity");
 
     expect(csv).toContain("CLAIMS BY BUSINESS ENTITY");
-    expect(csv).toContain("WSO2 Lanka (Pvt) Ltd,10,1000,100,25%");
+    expect(csv).toContain("Example Entity Ltd,10,1000,100,25%");
     expect(csv).not.toContain("CLAIMS BY EMPLOYEE");
     expect(csv).not.toContain("MONTHLY BREAKDOWN BY EXPENSE TYPE");
   });
@@ -215,7 +215,7 @@ describe("buildExpenseReportCsv", () => {
       report({
         employeeBreakdown: [
           {
-            employeeEmail: "x@wso2.com",
+            employeeEmail: "first@example.com",
             employeeName: "=SUM(A1:A10)",
             claimCount: 1,
             pendingCount: 0,
@@ -238,8 +238,8 @@ describe("buildExpenseReportCsv", () => {
       report({
         employeeBreakdown: [
           {
-            employeeEmail: "x@wso2.com",
-            employeeName: "Dilani",
+            employeeEmail: "first@example.com",
+            employeeName: "Third Employee",
             claimCount: 1,
             pendingCount: 0,
             claimsPerMonth: -1,
@@ -251,7 +251,7 @@ describe("buildExpenseReportCsv", () => {
       "Employee",
     );
 
-    expect(csv).toContain("Dilani,x@wso2.com,1,0,-1,-50");
+    expect(csv).toContain("Third Employee,first@example.com,1,0,-1,-50");
     expect(csv).not.toContain("'-");
   });
 
@@ -262,7 +262,7 @@ describe("buildExpenseReportCsv", () => {
       report({
         employeeBreakdown: [
           {
-            employeeEmail: "x@wso2.com",
+            employeeEmail: "first@example.com",
             employeeName: "\t=cmd",
             claimCount: 1,
             pendingCount: 0,
@@ -270,7 +270,7 @@ describe("buildExpenseReportCsv", () => {
             totalValue: 50,
           },
           {
-            employeeEmail: "y@wso2.com",
+            employeeEmail: "second@example.com",
             employeeName: "Line\rBreak",
             claimCount: 1,
             pendingCount: 0,
