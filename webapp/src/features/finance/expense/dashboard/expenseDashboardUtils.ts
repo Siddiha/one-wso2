@@ -170,31 +170,38 @@ export function getEntityCodeForLabel(
   return subsidiaries.find((subsidiary) => getEntityLabel(subsidiary, subsidiaries) === label)?.code;
 }
 
-/** One category of the breakdown: its amount in each month of the period, its
- *  period total and its share of that period. */
+/** One expense category's figures across the period. */
 export interface ExpenseCategoryBreakdownRow {
+  /** The category these figures belong to. */
   expenseType: string;
   /** One amount per month, positionally matching the report's months. */
   amountsByMonth: number[];
+  /** The category's total across every month of the period. */
   total: number;
+  /** The category's share of the period total, to one decimal place. */
   percentageOfTotal: number;
 }
 
-/** The breakdown read by category: `rows` per category, `monthTotals` per
- *  month and the period total the two reconcile to. */
+/** A period's figures read by category rather than by month. */
 export interface ExpenseCategoryBreakdown {
+  /** One row per category, in the order the categories were given. */
   rows: ExpenseCategoryBreakdownRow[];
+  /** One total per month, positionally matching the report's months. */
   monthTotals: number[];
+  /** The period total; both `rows` and `monthTotals` sum to it. */
   periodTotal: number;
 }
 
 /**
- * The monthly breakdown read the other way round — a row per expense category
- * and a column per month, which is the orientation both the table and the CSV
- * export render.
+ * Regroups a report's months into one row per expense category.
  *
- * @param expenseTypeColumns - Every expense category the report covers, in the order they are shown.
- * @param monthlyBreakdown - The report's months, in the order they are shown.
+ * Returns a row per category holding that category's amount in each month,
+ * its period total and its share of the period, alongside the per-month
+ * totals and the period total the two axes reconcile to.
+ *
+ * @param expenseTypeColumns - Every expense category the report covers, in the order to return rows in.
+ * @param monthlyBreakdown - The report's months, in the order their amounts are returned in.
+ * @returns The same figures grouped by category instead of by month.
  */
 export function getCategoryBreakdown(
   expenseTypeColumns: readonly string[],
@@ -225,4 +232,29 @@ export function getCategoryBreakdown(
 /** The breakdown tables, one per tab, in the order the tabs are shown. */
 export const BREAKDOWN_TABS = ["Business Entity", "Monthly", "Employee"] as const;
 
+/** One of the breakdown tabs in {@link BREAKDOWN_TABS}. */
 export type BreakdownTab = (typeof BREAKDOWN_TABS)[number];
+
+/**
+ * The dashboard's filter selections. Each of `entity`, `region`, `category`,
+ * `employee` and `status` is either a chosen value or the matching "All ..."
+ * sentinel, which stands for "not narrowed".
+ */
+export interface ExpenseDashboardFilters {
+  /** The selected period. */
+  period: ExpenseDashboardPeriod;
+  /** A subsidiary's display label, or `ALL_ENTITIES`. */
+  entity: string;
+  /** A sales region, or `ALL_REGIONS`. */
+  region: string;
+  /** An expense category name, or `ALL_CATEGORIES`. */
+  category: string;
+  /** The selected employee's work email, or `ALL_EMPLOYEES`. */
+  employee: string;
+  /** An `ExpenseClaimStatus`, or `ALL_STATUSES`. */
+  status: string;
+  /** Only read when `period` is "Custom". */
+  startDate: string;
+  /** Only read when `period` is "Custom". */
+  endDate: string;
+}

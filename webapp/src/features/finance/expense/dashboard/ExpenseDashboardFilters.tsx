@@ -32,21 +32,13 @@ import VirtualizedListbox from "@components/virtualized-listbox/VirtualizedListb
 import { EXPENSE_DASHBOARD_PERIODS, type ExpenseDashboardPeriod } from "../expenseTypes";
 import { ALL_CATEGORIES, ALL_EMPLOYEES, ALL_ENTITIES, ALL_REGIONS, ALL_STATUSES } from "./expenseDashboardUtils";
 
-export interface ExpenseDashboardDraftFilters {
-  /** Part of the draft, not applied on selection: a period picked in the panel
-   *  only takes effect once Apply is pressed, like every other filter. */
-  period: ExpenseDashboardPeriod;
-  entity: string;
-  region: string;
-  category: string;
-  /** The selected employee's work email, or `ALL_EMPLOYEES`. */
-  employee: string;
-  status: string;
-  /** Only read when the period is Custom; kept here so a half-typed range
-   *  never triggers a request before Apply is pressed. */
-  startDate: string;
-  endDate: string;
-}
+/**
+ * The filter bar's own name for {@link ExpenseDashboardFilters}: the panel
+ * edits a draft, which only becomes the applied filters once Apply is pressed.
+ */
+import type { ExpenseDashboardFilters } from "./expenseDashboardUtils";
+
+export type ExpenseDashboardDraftFilters = ExpenseDashboardFilters;
 
 /**
  * One labelled dropdown inside the Advanced Filter panel. Every option list

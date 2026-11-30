@@ -14,8 +14,9 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { describe, expect, it } from "vitest";
-import { buildExpenseReportCsv } from "./exportExpenseReportCsv";
+import { describe, expect, it, vi } from "vitest";
+import { saveBlob } from "@utils/saveFile";
+import { buildExpenseReportCsv, downloadExpenseReportCsv } from "./exportExpenseReportCsv";
 import {
   ALL_CATEGORIES,
   ALL_EMPLOYEES,
@@ -83,6 +84,31 @@ const report = (over: Partial<ExpenseClaimsReport> = {}): ExpenseClaimsReport =>
   availableSalesRegions: ["APAC"],
   availableEmployees: [{ employeeEmail: "ann@wso2.com", employeeName: "Ann Silva" }],
   ...over,
+});
+
+vi.mock("@utils/saveFile", () => ({ saveBlob: vi.fn() }));
+
+describe("downloadExpenseReportCsv", () => {
+  // Every custom range used to be written as "…-custom.csv", so a second
+  // export silently replaced the first in the downloads folder.
+  it("puts the range in the filename for a custom period", () => {
+    downloadExpenseReportCsv(
+      report(),
+      filters({ period: "Custom", startDate: "2026-01-01", endDate: "2026-03-31" }),
+      "Monthly",
+    );
+
+    expect(saveBlob).toHaveBeenLastCalledWith(
+      expect.anything(),
+      "expense-claims-monthly-custom-2026-01-01-to-2026-03-31.csv",
+    );
+  });
+
+  it("names a preset period directly", () => {
+    downloadExpenseReportCsv(report(), filters({ period: "Quarterly" }), "Employee");
+
+    expect(saveBlob).toHaveBeenLastCalledWith(expect.anything(), "expense-claims-employee-quarterly.csv");
+  });
 });
 
 describe("buildExpenseReportCsv", () => {
