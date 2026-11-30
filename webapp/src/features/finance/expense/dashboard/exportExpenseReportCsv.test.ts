@@ -16,7 +16,28 @@
 
 import { describe, expect, it } from "vitest";
 import { buildExpenseReportCsv } from "./exportExpenseReportCsv";
+import {
+  ALL_CATEGORIES,
+  ALL_EMPLOYEES,
+  ALL_ENTITIES,
+  ALL_REGIONS,
+  ALL_STATUSES,
+} from "./expenseDashboardUtils";
+import type { ExpenseDashboardDraftFilters } from "./ExpenseDashboardFilters";
 import type { ExpenseClaimsReport } from "../expenseTypes";
+
+/** Nothing narrowed: every filter sits on its "All ..." sentinel. */
+const filters = (over: Partial<ExpenseDashboardDraftFilters> = {}): ExpenseDashboardDraftFilters => ({
+  period: "All Time",
+  entity: ALL_ENTITIES,
+  region: ALL_REGIONS,
+  category: ALL_CATEGORIES,
+  employee: ALL_EMPLOYEES,
+  status: ALL_STATUSES,
+  startDate: "",
+  endDate: "",
+  ...over,
+});
 
 const report = (over: Partial<ExpenseClaimsReport> = {}): ExpenseClaimsReport => ({
   reportingCurrency: "USD",
@@ -66,16 +87,66 @@ const report = (over: Partial<ExpenseClaimsReport> = {}): ExpenseClaimsReport =>
 
 describe("buildExpenseReportCsv", () => {
   it("names the period and currency above the table", () => {
-    const csv = buildExpenseReportCsv(report(), "All Time", "Employee");
+    const csv = buildExpenseReportCsv(report(), filters(), "Employee");
 
     expect(csv).toContain("Period,All Time");
     expect(csv).toContain("Reporting currency,USD");
   });
 
+
+  // A file read months later has to say what produced it: the same period
+  // with two different filters is otherwise two identical-looking headers.
+  it("records each narrowed filter in the header", () => {
+    const csv = buildExpenseReportCsv(
+      report(),
+      filters({
+        period: "Quarterly",
+        entity: "WSO2 Lanka (Pvt) Ltd",
+        region: "APAC",
+        category: "Travel",
+        employee: "kasun@wso2.com",
+        status: "APPROVED",
+      }),
+      "Employee",
+    );
+
+    expect(csv).toContain("Period,Quarterly");
+    expect(csv).toContain("Business entity,WSO2 Lanka (Pvt) Ltd");
+    expect(csv).toContain("Sales region,APAC");
+    expect(csv).toContain("Category,Travel");
+    expect(csv).toContain("Employee,kasun@wso2.com");
+    // The filter bar's wording, not the raw enum.
+    expect(csv).not.toContain("Status,APPROVED");
+    expect(csv).toMatch(/^Status,.+$/m);
+  });
+
+  // An unset filter narrows nothing, so writing "Business entity,All entities"
+  // would read as a filter that was applied.
+  it("leaves an unnarrowed filter out of the header entirely", () => {
+    const csv = buildExpenseReportCsv(report(), filters(), "Employee");
+
+    expect(csv).toContain("Period,All Time");
+    expect(csv).not.toContain("Business entity");
+    expect(csv).not.toContain("Sales region");
+    expect(csv).not.toContain("Status,");
+    expect(csv).not.toContain(ALL_ENTITIES);
+  });
+
+  // "Custom" names no dates on its own, so the row carries the range.
+  it("writes the range a custom period stands for", () => {
+    const csv = buildExpenseReportCsv(
+      report(),
+      filters({ period: "Custom", startDate: "2026-01-01", endDate: "2026-03-31" }),
+      "Employee",
+    );
+
+    expect(csv).toContain("Period,2026-01-01 to 2026-03-31");
+  });
+
   // One tab is one download. Finance asked for the breakdown they are looking
   // at, so a file carrying the other two makes them find the right table in it.
   it("writes the Employee breakdown alone when that tab is on screen", () => {
-    const csv = buildExpenseReportCsv(report(), "All Time", "Employee");
+    const csv = buildExpenseReportCsv(report(), filters(), "Employee");
 
     expect(csv).toContain("CLAIMS BY EMPLOYEE");
     expect(csv).toContain("Kasun Perera,kasun@wso2.com,10,1,2.5,1000");
@@ -84,7 +155,7 @@ describe("buildExpenseReportCsv", () => {
   });
 
   it("writes the Business Entity breakdown alone when that tab is on screen", () => {
-    const csv = buildExpenseReportCsv(report(), "All Time", "Business Entity");
+    const csv = buildExpenseReportCsv(report(), filters(), "Business Entity");
 
     expect(csv).toContain("CLAIMS BY BUSINESS ENTITY");
     expect(csv).toContain("WSO2 Lanka (Pvt) Ltd,10,1000,100,25%");
@@ -93,7 +164,7 @@ describe("buildExpenseReportCsv", () => {
   });
 
   it("writes the Monthly breakdown alone when that tab is on screen", () => {
-    const csv = buildExpenseReportCsv(report(), "All Time", "Monthly");
+    const csv = buildExpenseReportCsv(report(), filters(), "Monthly");
 
     expect(csv).toContain("MONTHLY BREAKDOWN BY EXPENSE TYPE");
     expect(csv).not.toContain("CLAIMS BY EMPLOYEE");
@@ -105,7 +176,7 @@ describe("buildExpenseReportCsv", () => {
   it("marks an entity's missing comparison as n/a, not undefined%", () => {
     const base = report();
     const entity = { ...base.entityBreakdown[0], totalValueChangePercentage: undefined };
-    const csv = buildExpenseReportCsv(report({ entityBreakdown: [entity] }), "All Time", "Business Entity");
+    const csv = buildExpenseReportCsv(report({ entityBreakdown: [entity] }), filters(), "Business Entity");
 
     expect(csv).not.toContain("undefined");
     expect(csv).toContain(`${entity.legalName}`);
@@ -128,7 +199,7 @@ describe("buildExpenseReportCsv", () => {
           },
         ],
       }),
-      "All Time",
+      filters(),
       "Employee",
     );
 
@@ -151,7 +222,7 @@ describe("buildExpenseReportCsv", () => {
           },
         ],
       }),
-      "All Time",
+      filters(),
       "Employee",
     );
 
@@ -183,7 +254,7 @@ describe("buildExpenseReportCsv", () => {
           },
         ],
       }),
-      "All Time",
+      filters(),
       "Employee",
     );
 
@@ -208,7 +279,7 @@ describe("buildExpenseReportCsv", () => {
           },
         ],
       }),
-      "All Time",
+      filters(),
       "Monthly",
     );
 
@@ -242,7 +313,7 @@ describe("buildExpenseReportCsv", () => {
           },
         ],
       }),
-      "All Time",
+      filters(),
       "Monthly",
     );
 

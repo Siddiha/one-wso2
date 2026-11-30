@@ -15,8 +15,18 @@
 // under the License.
 
 import { saveBlob } from "@utils/saveFile";
-import { getCategoryBreakdown, type BreakdownTab } from "./expenseDashboardUtils";
-import type { ExpenseClaimsReport, ExpenseDashboardPeriod } from "../expenseTypes";
+import { expenseStatusMeta } from "../../components/FinanceChips";
+import {
+  ALL_CATEGORIES,
+  ALL_EMPLOYEES,
+  ALL_ENTITIES,
+  ALL_REGIONS,
+  ALL_STATUSES,
+  getCategoryBreakdown,
+  type BreakdownTab,
+} from "./expenseDashboardUtils";
+import type { ExpenseDashboardDraftFilters } from "./ExpenseDashboardFilters";
+import type { ExpenseClaimsReport, ExpenseClaimStatus } from "../expenseTypes";
 
 // A leading =, +, -, @, tab or carriage return can make spreadsheet software
 // treat the cell as a formula, so free-text values are prefixed with a quote
@@ -36,6 +46,38 @@ const toRow = (cells: (string | number)[]): string => cells.map(escapeCell).join
 
 function section(title: string, header: string[], rows: (string | number)[][]): string[] {
   return [title, toRow(header), ...rows.map(toRow), ""];
+}
+
+/**
+ * The applied filters, one row each, so a file read months later still says
+ * what produced it. A filter left at its "All ..." sentinel narrows nothing,
+ * so it is left out rather than written as a row saying "All".
+ */
+function appliedFilterRows(filters: ExpenseDashboardDraftFilters): (string | number)[][] {
+  const rows: (string | number)[][] = [
+    [
+      "Period",
+      // A custom period's name says nothing on its own, so it carries the
+      // range it stands for.
+      filters.period === "Custom" ? `${filters.startDate} to ${filters.endDate}` : filters.period,
+    ],
+  ];
+
+  const narrowed: [string, string, string][] = [
+    ["Business entity", filters.entity, ALL_ENTITIES],
+    ["Sales region", filters.region, ALL_REGIONS],
+    ["Category", filters.category, ALL_CATEGORIES],
+    ["Employee", filters.employee, ALL_EMPLOYEES],
+  ];
+  for (const [label, value, sentinel] of narrowed) {
+    if (value !== sentinel) rows.push([label, value]);
+  }
+  if (filters.status !== ALL_STATUSES) {
+    // The wording the filter bar shows, not the raw enum.
+    rows.push(["Status", expenseStatusMeta(filters.status as ExpenseClaimStatus).label]);
+  }
+
+  return rows;
 }
 
 /** The one breakdown `tab` names, as its own section. */
@@ -94,20 +136,21 @@ function breakdownSection(report: ExpenseClaimsReport, tab: BreakdownTab): strin
 
 /**
  * The breakdown on screen, as a CSV under its own heading, above a header
- * naming the period and currency the figures are in.
+ * naming the filters the figures were produced under and the currency they
+ * are in.
  *
  * @param report - The report the dashboard is showing, already narrowed by the applied filters.
- * @param period - The applied period, named in the header.
+ * @param filters - The applied filters, recorded in the header.
  * @param tab - The breakdown tab on screen, and the only one written.
  */
 export function buildExpenseReportCsv(
   report: ExpenseClaimsReport,
-  period: ExpenseDashboardPeriod,
+  filters: ExpenseDashboardDraftFilters,
   tab: BreakdownTab,
 ): string {
   const lines: string[] = [
     "Expense Claims Dashboard",
-    toRow(["Period", period]),
+    ...appliedFilterRows(filters).map(toRow),
     toRow(["Reporting currency", report.reportingCurrency]),
     "",
     ...breakdownSection(report, tab),
@@ -120,15 +163,15 @@ const slug = (text: string): string => text.toLowerCase().replace(/\s+/g, "-");
 
 export function downloadExpenseReportCsv(
   report: ExpenseClaimsReport,
-  period: ExpenseDashboardPeriod,
+  filters: ExpenseDashboardDraftFilters,
   tab: BreakdownTab,
 ): void {
   // A leading BOM so Excel reads the file as UTF-8 rather than the local
   // codepage.
-  const blob = new Blob(["﻿", buildExpenseReportCsv(report, period, tab)], {
+  const blob = new Blob(["﻿", buildExpenseReportCsv(report, filters, tab)], {
     type: "text/csv;charset=utf-8",
   });
   // The tab is in the name too, so two breakdowns of one period do not collide
   // in the downloads folder.
-  saveBlob(blob, `expense-claims-${slug(tab)}-${slug(period)}.csv`);
+  saveBlob(blob, `expense-claims-${slug(tab)}-${slug(filters.period)}.csv`);
 }

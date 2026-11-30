@@ -371,7 +371,7 @@ function DashboardBody() {
                 >
                   <MenuItem
                     onClick={() => {
-                      downloadExpenseReportCsv(report.data!, applied.period, activeTab);
+                      downloadExpenseReportCsv(report.data!, applied, activeTab);
                       setExportAnchor(null);
                     }}
                   >
