@@ -39,7 +39,10 @@ export function ExpenseMonthlyBreakdownTable({
     );
   }
 
-  const { rows, monthTotals, periodTotal } = getCategoryBreakdown(expenseTypeColumns, items);
+  const { rows, monthTotals, periodTotal, footerPercentage } = getCategoryBreakdown(
+    expenseTypeColumns,
+    items,
+  );
 
   return (
     <Table size="small">
@@ -85,7 +88,7 @@ export function ExpenseMonthlyBreakdownTable({
             {money(periodTotal, currency)}
           </TableCell>
           <TableCell align="right" sx={CELL_SX}>
-            100%
+            {footerPercentage}%
           </TableCell>
         </TableRow>
       </TableBody>

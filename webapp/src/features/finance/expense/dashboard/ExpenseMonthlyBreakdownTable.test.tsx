@@ -56,6 +56,16 @@ describe("ExpenseMonthlyBreakdownTable", () => {
     expect(screen.getByText("Accommodation")).toBeInTheDocument();
   });
 
+  it("shows the totals row at 0% when the period has no value", () => {
+    const zero: ExpenseReportMonthlyItem[] = [
+      { month: "2026-01", label: "Jan 2026", amounts: [], total: 0, percentageOfTotal: 0 },
+    ];
+    render(<ExpenseMonthlyBreakdownTable expenseTypeColumns={COLUMNS} items={zero} currency="USD" />);
+
+    expect(screen.queryByText("100%")).not.toBeInTheDocument();
+    expect(screen.getAllByText("0%").length).toBeGreaterThan(0);
+  });
+
   it("says so rather than drawing an empty table when the period has no claims", () => {
     render(<ExpenseMonthlyBreakdownTable expenseTypeColumns={COLUMNS} items={[]} currency="USD" />);
 

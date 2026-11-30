@@ -190,6 +190,11 @@ export interface ExpenseCategoryBreakdown {
   monthTotals: number[];
   /** The period total; both `rows` and `monthTotals` sum to it. */
   periodTotal: number;
+  /**
+   * The share the totals row represents: 100 for a period with value, and 0
+   * for one without, so the footer agrees with rows that are all at 0%.
+   */
+  footerPercentage: number;
 }
 
 /**
@@ -226,7 +231,7 @@ export function getCategoryBreakdown(
     };
   });
 
-  return { rows, monthTotals, periodTotal };
+  return { rows, monthTotals, periodTotal, footerPercentage: periodTotal === 0 ? 0 : 100 };
 }
 
 /** The breakdown tables, one per tab, in the order the tabs are shown. */
@@ -240,7 +245,7 @@ export type BreakdownTab = (typeof BREAKDOWN_TABS)[number];
  * `employee` and `status` is either a chosen value or the matching "All ..."
  * sentinel, which stands for "not narrowed".
  */
-export interface ExpenseDashboardFilters {
+export interface ExpenseDashboardFilterSelection {
   /** The selected period. */
   period: ExpenseDashboardPeriod;
   /** A subsidiary's display label, or `ALL_ENTITIES`. */

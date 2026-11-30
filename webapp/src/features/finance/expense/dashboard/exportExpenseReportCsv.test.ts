@@ -23,12 +23,13 @@ import {
   ALL_ENTITIES,
   ALL_REGIONS,
   ALL_STATUSES,
+  type ExpenseDashboardFilterSelection,
 } from "./expenseDashboardUtils";
-import type { ExpenseDashboardDraftFilters } from "./ExpenseDashboardFilters";
+
 import type { ExpenseClaimsReport } from "../expenseTypes";
 
 /** Nothing narrowed: every filter sits on its "All ..." sentinel. */
-const filters = (over: Partial<ExpenseDashboardDraftFilters> = {}): ExpenseDashboardDraftFilters => ({
+const filters = (over: Partial<ExpenseDashboardFilterSelection> = {}): ExpenseDashboardFilterSelection => ({
   period: "All Time",
   entity: ALL_ENTITIES,
   region: ALL_REGIONS,
@@ -89,8 +90,6 @@ const report = (over: Partial<ExpenseClaimsReport> = {}): ExpenseClaimsReport =>
 vi.mock("@utils/saveFile", () => ({ saveBlob: vi.fn() }));
 
 describe("downloadExpenseReportCsv", () => {
-  // Every custom range used to be written as "…-custom.csv", so a second
-  // export silently replaced the first in the downloads folder.
   it("puts the range in the filename for a custom period", () => {
     downloadExpenseReportCsv(
       report(),
@@ -311,6 +310,33 @@ describe("buildExpenseReportCsv", () => {
 
     expect(csv).toContain("Travel,0,0,0%");
     expect(csv).toContain("Meals,400,400,100%");
+  });
+
+  // Every category reads 0% when the period has no value, so a footer fixed
+  // at 100% would be the one percentage in the file that disagrees.
+  it("writes the footer at 0% when the period has no value", () => {
+    const csv = buildExpenseReportCsv(
+      report({
+        monthlyBreakdown: [
+          {
+            month: "2026-07",
+            label: "Jul 2026",
+            amounts: [
+              { expenseType: "Travel", amount: 0 },
+              { expenseType: "Meals", amount: 0 },
+            ],
+            total: 0,
+            percentageOfTotal: 0,
+          },
+        ],
+      }),
+      filters(),
+      "Monthly",
+    );
+
+    expect(csv).toContain("Travel,0,0,0%");
+    expect(csv).toContain("Total,0,0,0%");
+    expect(csv).not.toContain("100%");
   });
 
   it("writes the breakdown with categories as rows and months as columns", () => {

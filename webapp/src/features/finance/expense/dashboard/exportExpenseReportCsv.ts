@@ -24,9 +24,9 @@ import {
   ALL_STATUSES,
   getCategoryBreakdown,
   type BreakdownTab,
-  type ExpenseDashboardFilters,
+  type ExpenseDashboardFilterSelection,
 } from "./expenseDashboardUtils";
-import type { ExpenseClaimsReport, ExpenseClaimStatus } from "../expenseTypes";
+import type { ExpenseClaimsReport } from "../expenseTypes";
 
 // A leading =, +, -, @, tab or carriage return can make spreadsheet software
 // treat the cell as a formula, so free-text values are prefixed with a quote
@@ -71,7 +71,7 @@ function section(title: string, header: string[], rows: (string | number)[][]): 
  * @param filters - The applied filters.
  * @returns A label/value row per narrowed filter, period first.
  */
-function appliedFilterRows(filters: ExpenseDashboardFilters): (string | number)[][] {
+function appliedFilterRows(filters: ExpenseDashboardFilterSelection): (string | number)[][] {
   const rows: (string | number)[][] = [
     [
       "Period",
@@ -92,7 +92,7 @@ function appliedFilterRows(filters: ExpenseDashboardFilters): (string | number)[
   }
   if (filters.status !== ALL_STATUSES) {
     // The wording the filter bar shows, not the raw enum.
-    rows.push(["Status", expenseStatusMeta(filters.status as ExpenseClaimStatus).label]);
+    rows.push(["Status", expenseStatusMeta(filters.status).label]);
   }
 
   return rows;
@@ -125,8 +125,8 @@ function breakdownSection(report: ExpenseClaimsReport, tab: BreakdownTab): strin
     }
 
     case "Monthly": {
-      // The same transposition the table renders, from the same helper, so the
-      // file and the screen cannot disagree.
+      // Grouped by the shared helper, so the file and the screen cannot
+      // disagree about a figure.
       const breakdown = getCategoryBreakdown(report.expenseTypeColumns, report.monthlyBreakdown);
       return section(
         "MONTHLY BREAKDOWN BY EXPENSE TYPE",
@@ -138,9 +138,14 @@ function breakdownSection(report: ExpenseClaimsReport, tab: BreakdownTab): strin
             row.total,
             `${row.percentageOfTotal}%`,
           ]),
-          // The footer row, carried into the file so a reader can reconcile a
+          // The totals row, carried into the file so a reader can reconcile a
           // month's column against it without re-adding it.
-          ["Total", ...breakdown.monthTotals, breakdown.periodTotal, "100%"],
+          [
+            "Total",
+            ...breakdown.monthTotals,
+            breakdown.periodTotal,
+            `${breakdown.footerPercentage}%`,
+          ],
         ],
       );
     }
@@ -180,7 +185,7 @@ function breakdownSection(report: ExpenseClaimsReport, tab: BreakdownTab): strin
  */
 export function buildExpenseReportCsv(
   report: ExpenseClaimsReport,
-  filters: ExpenseDashboardFilters,
+  filters: ExpenseDashboardFilterSelection,
   tab: BreakdownTab,
 ): string {
   const lines: string[] = [
@@ -204,7 +209,7 @@ const slug = (text: string): string => text.toLowerCase().replace(/\s+/g, "-");
  * @param filters - The applied filters, read for the period and its range.
  * @returns A filename-safe fragment identifying the period.
  */
-function periodSlug(filters: ExpenseDashboardFilters): string {
+function periodSlug(filters: ExpenseDashboardFilterSelection): string {
   if (filters.period !== "Custom") return slug(filters.period);
   return `custom-${filters.startDate}-to-${filters.endDate}`;
 }
@@ -218,7 +223,7 @@ function periodSlug(filters: ExpenseDashboardFilters): string {
  */
 export function downloadExpenseReportCsv(
   report: ExpenseClaimsReport,
-  filters: ExpenseDashboardFilters,
+  filters: ExpenseDashboardFilterSelection,
   tab: BreakdownTab,
 ): void {
   // A leading BOM so Excel reads the file as UTF-8 rather than the local

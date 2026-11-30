@@ -31,14 +31,14 @@ import { withLoadingAdornment } from "@components/picker-loading/pickerLoading";
 import VirtualizedListbox from "@components/virtualized-listbox/VirtualizedListbox";
 import { EXPENSE_DASHBOARD_PERIODS, type ExpenseDashboardPeriod } from "../expenseTypes";
 import { ALL_CATEGORIES, ALL_EMPLOYEES, ALL_ENTITIES, ALL_REGIONS, ALL_STATUSES } from "./expenseDashboardUtils";
+import type { ExpenseDashboardFilterSelection } from "./expenseDashboardUtils";
 
 /**
- * The filter bar's own name for {@link ExpenseDashboardFilters}: the panel
- * edits a draft, which only becomes the applied filters once Apply is pressed.
+ * The filter bar's own name for {@link ExpenseDashboardFilterSelection}: the
+ * panel edits a draft, which only becomes the applied filters once Apply is
+ * pressed.
  */
-import type { ExpenseDashboardFilters } from "./expenseDashboardUtils";
-
-export type ExpenseDashboardDraftFilters = ExpenseDashboardFilters;
+export type ExpenseDashboardDraftFilters = ExpenseDashboardFilterSelection;
 
 /**
  * One labelled dropdown inside the Advanced Filter panel. Every option list

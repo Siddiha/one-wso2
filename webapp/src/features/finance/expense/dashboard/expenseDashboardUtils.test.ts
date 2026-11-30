@@ -378,6 +378,15 @@ describe("getCategoryBreakdown", () => {
       rows: [{ expenseType: "Travel", amountsByMonth: [], total: 0, percentageOfTotal: 0 }],
       monthTotals: [],
       periodTotal: 0,
+      footerPercentage: 0,
     });
+  });
+
+  it("reports a footer share of 0 for a period with no value, and 100 otherwise", () => {
+    expect(getCategoryBreakdown(["Travel"], [month("Jan 2026", 0, [])]).footerPercentage).toBe(0);
+    expect(
+      getCategoryBreakdown(["Travel"], [month("Jan 2026", 50, [{ expenseType: "Travel", amount: 50 }])])
+        .footerPercentage,
+    ).toBe(100);
   });
 });
