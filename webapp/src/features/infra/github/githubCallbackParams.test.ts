@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     GITHUB_CALLBACK_PATH,
     consumeGitHubCallbackParams,
@@ -29,6 +29,12 @@ describe("githubCallbackParams", () => {
     beforeEach(() => {
         sessionStorage.clear();
         visit("/");
+        // Drain any in-memory handoff a previous case left behind.
+        consumeGitHubCallbackParams();
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
     });
 
     it("takes the parameters off the callback URL so the sign-in provider cannot see them", () => {
@@ -70,6 +76,38 @@ describe("githubCallbackParams", () => {
     it("reads the URL when nothing was stashed", () => {
         visit(`${GITHUB_CALLBACK_PATH}?code=gh-code&state=gh-state`);
 
+        expect(consumeGitHubCallbackParams()).toEqual({
+            code: "gh-code",
+            state: "gh-state",
+            error: null,
+        });
+    });
+
+    it("stashes a differently cased callback path, which the router still matches", () => {
+        visit("/infra/GitHub/callback?code=gh-code&state=gh-state");
+
+        stashGitHubCallbackParams();
+
+        expect(window.location.search).toBe("");
+        expect(consumeGitHubCallbackParams()).toEqual({
+            code: "gh-code",
+            state: "gh-state",
+            error: null,
+        });
+    });
+
+    it("still clears the query and hands over when session storage refuses the write", () => {
+        const setItem = vi
+            .spyOn(Storage.prototype, "setItem")
+            .mockImplementation(() => {
+                throw new DOMException("quota exceeded", "QuotaExceededError");
+            });
+        visit(`${GITHUB_CALLBACK_PATH}?code=gh-code&state=gh-state`);
+
+        expect(() => stashGitHubCallbackParams()).not.toThrow();
+
+        expect(window.location.search).toBe("");
+        setItem.mockRestore();
         expect(consumeGitHubCallbackParams()).toEqual({
             code: "gh-code",
             state: "gh-state",

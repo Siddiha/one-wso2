@@ -23,7 +23,7 @@
  * too late — the provider has already mounted.
  *
  * So the parameters are taken out of the URL by the app entry, before the first
- * render, and the callback page reads them from here instead.
+ * render, and the callback page reads them from here.
  */
 
 export const GITHUB_CALLBACK_PATH = "/infra/github/callback";
@@ -39,11 +39,20 @@ export interface GitHubCallbackParams {
 const EMPTY: GitHubCallbackParams = { code: null, state: null, error: null };
 
 /**
+ * Handed over in memory when session storage refuses the write. The entry and
+ * the callback page run in the same document, so this survives the hop between
+ * them; it is only lost on a reload, which also loses a single-use code anyway.
+ */
+let handoff: GitHubCallbackParams | null = null;
+
+/**
  * Move the GitHub callback parameters from the URL into session storage.
  * Call at module scope in the app entry, before anything renders.
  */
 export function stashGitHubCallbackParams(): void {
-    if (window.location.pathname !== GITHUB_CALLBACK_PATH) return;
+    // The router matches routes case-insensitively, so a redirect URL configured
+    // as /infra/GitHub/callback reaches the same page and must be stashed too.
+    if (window.location.pathname.toLowerCase() !== GITHUB_CALLBACK_PATH) return;
     const params = new URLSearchParams(window.location.search);
     if (!params.has("code") && !params.has("state") && !params.has("error")) return;
     const stashed: GitHubCallbackParams = {
@@ -51,7 +60,15 @@ export function stashGitHubCallbackParams(): void {
         state: params.get("state"),
         error: params.get("error"),
     };
-    sessionStorage.setItem(STASH_KEY, JSON.stringify(stashed));
+    // A storage write can throw — an exhausted quota, or a browser that blocks
+    // storage outright. This runs before the first render, so an error escaping
+    // here would leave the page blank. Keep the parameters in memory instead,
+    // and clear the query either way: a code left in the URL is the whole bug.
+    try {
+        sessionStorage.setItem(STASH_KEY, JSON.stringify(stashed));
+    } catch {
+        handoff = stashed;
+    }
     window.history.replaceState(null, "", window.location.pathname);
 }
 
@@ -60,8 +77,18 @@ export function stashGitHubCallbackParams(): void {
  * not run. Single use.
  */
 export function consumeGitHubCallbackParams(): GitHubCallbackParams {
-    const raw = sessionStorage.getItem(STASH_KEY);
-    sessionStorage.removeItem(STASH_KEY);
+    if (handoff) {
+        const held = handoff;
+        handoff = null;
+        return held;
+    }
+    let raw: string | null = null;
+    try {
+        raw = sessionStorage.getItem(STASH_KEY);
+        sessionStorage.removeItem(STASH_KEY);
+    } catch {
+        raw = null;
+    }
     if (raw) {
         try {
             const parsed = JSON.parse(raw) as Partial<GitHubCallbackParams>;
