@@ -17,6 +17,11 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import AppWithConfig from "./AppWithConfig";
+import { stashGitHubCallbackParams } from "@features/infra/github/githubCallbackParams";
+
+// Before the first render, so the sign-in provider never sees GitHub's
+// `?code=&state=` and mistakes it for its own. See githubCallbackParams.
+stashGitHubCallbackParams();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
