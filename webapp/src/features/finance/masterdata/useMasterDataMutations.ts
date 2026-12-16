@@ -34,7 +34,8 @@ import {
 // `http:OK` / `http:CREATED` constants), which `authedPost` and `authedPatch`
 // already read as null rather than trying to parse.
 
-function useInvalidateTab(tab: MasterDataTab) {
+/** Drops every cached query an edit on this tab can make stale. */
+export function useInvalidateTab(tab: MasterDataTab) {
   const qc = useQueryClient();
   return () =>
     Promise.all([

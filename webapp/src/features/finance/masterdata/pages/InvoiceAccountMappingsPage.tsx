@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Box,
@@ -28,9 +28,11 @@ import {
   ToggleButton,
 } from "@wso2/oxygen-ui";
 import { FilterIcon, SearchIcon, XIcon } from "@wso2/oxygen-ui-icons-react";
+import { useAccessToken } from "@hooks/useAccessToken";
 import InvoiceAccountMappingFilters from "../InvoiceAccountMappingFilters";
 import MasterDataScreen from "../MasterDataScreen";
 import { MASTER_DATA_SNACK } from "../masterDataUiText";
+import { fetchAllInvoiceAccountMappings } from "../useMasterDataTransfer";
 import {
   useGlCodes,
   useInvoiceAccountMappingAutoComplete,
@@ -161,6 +163,15 @@ export default function InvoiceAccountMappingsPage() {
   );
   const query = useInvoiceAccountMappings(request, ready);
 
+  // Export reads every page the current question matches, not the page on
+  // screen: the same filters, search and Show Inactive, with the request's
+  // limit and offset replaced by the fetch's own paging.
+  const getAccessToken = useAccessToken();
+  const exportRows = useCallback(
+    async () => fetchAllInvoiceAccountMappings(await getAccessToken(), request),
+    [getAccessToken, request],
+  );
+
   /**
    * Back to the first page whenever the question changes.
    *
@@ -196,6 +207,7 @@ export default function InvoiceAccountMappingsPage() {
       glCodes={glCodes.data}
       mappingAutoComplete={autoComplete.data}
       showGridSearch={false}
+      exportRows={exportRows}
       toolbar={
         <>
           {/* Above the table rather than inside the grid's own toolbar, and

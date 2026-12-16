@@ -117,3 +117,43 @@ export const MASTER_DATA_SUBTITLES: Record<MasterDataTab, string> = {
   invoiceAccountMappings:
     "Which NetSuite account and department a travel invoice or per diem bill posts to, by engagement code and cost type.",
 };
+
+/**
+ * The Import and Export controls, and the import dialog.
+ *
+ * The dialog's instructions are short on purpose: the file is the export's
+ * own layout, so "export, edit, import back" is the whole of what a reader
+ * needs to know, and the review step says row by row what will happen.
+ */
+export const MASTER_DATA_TRANSFER_COPY = {
+  exportButton: "Export",
+  importButton: "Import",
+  exportXlsx: "Export as Excel (.xlsx)",
+  exportCsv: "Export as CSV",
+  template: "Download import template",
+  exportFailed: "Error exporting data. Please try again. If the issue persists, contact Internal Apps Team",
+  title: (label: string) => `Import ${label}`,
+  intro:
+    "Upload an .xlsx or .csv file laid out like the export. Rows with an ID update that record; " +
+    "rows without one are added as new. A column left out of the file is left as it is.",
+  choose: "Choose File",
+  reading: "Reading the file…",
+  waiting: (what: string) => `Waiting for ${what} to load…`,
+  lookupsFailed: (what: string) =>
+    `Could not load ${what}, so the file cannot be checked. Close this and try again.`,
+  loadFailed: "Error retrieving the current records. Please try again.",
+  allUnchanged: "Every row already matches what is on file. There is nothing to import.",
+  noWrites: "No row can be imported. Fix the rows listed and upload the file again.",
+  someInvalid: (n: number) =>
+    `${n} ${n === 1 ? "row has" : "rows have"} problems and will be skipped. ` +
+    `Fix ${n === 1 ? "it" : "them"} and import again, or go ahead with the rest.`,
+  confirm: (n: number) => `Import ${n} ${n === 1 ? "change" : "changes"}`,
+  running: (done: number, total: number) => `Importing ${done} of ${total}…`,
+  done: (created: number, updated: number) =>
+    `Import finished: ${created} added, ${updated} updated.`,
+  doneWithFailures: (n: number) =>
+    `${n} ${n === 1 ? "row was" : "rows were"} refused by the server and not saved:`,
+  chooseAnother: "Choose Another File",
+  cancel: "Cancel",
+  close: "Close",
+} as const;
