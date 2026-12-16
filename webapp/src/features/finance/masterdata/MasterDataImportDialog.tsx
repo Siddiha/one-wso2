@@ -66,7 +66,7 @@ const REVIEW_ORDER: Record<ImportAction["kind"], number> = { invalid: 0, create:
 /** The chip each kind of row is marked with in the review list. */
 const ACTION_CHIP: Record<
   Exclude<ImportAction["kind"], "unchanged">,
-  { label: string; color: "success" | "info" | "error" }
+  { label: string; color: "success" | "info" | "warning" | "error" }
 > = {
   create: { label: "Add", color: "success" },
   update: { label: "Update", color: "info" },
@@ -182,7 +182,8 @@ export default function MasterDataImportDialog({
     });
     stopRef.current = null;
     const saved = outcome.created + outcome.updated;
-    const clean = outcome.failures.length === 0 && !outcome.unconfirmed && outcome.notRun === 0;
+    const clean =
+      outcome.failures.length === 0 && outcome.uncertain.length === 0 && !outcome.unconfirmed && outcome.notRun === 0;
     if (clean) showSuccess(COPY.done(outcome.created, outcome.updated));
     else if (saved === 0 && outcome.failures.length > 0) showError(COPY.doneWithFailures(outcome.failures.length));
     setStep({ name: "done", outcome });
@@ -268,7 +269,12 @@ export default function MasterDataImportDialog({
           <Stack gap={2}>
             <Alert
               severity={
-                step.outcome.failures.length || step.outcome.unconfirmed || step.outcome.notRun ? "warning" : "success"
+                step.outcome.failures.length ||
+                step.outcome.uncertain.length ||
+                step.outcome.unconfirmed ||
+                step.outcome.notRun
+                  ? "warning"
+                  : "success"
               }
             >
               {COPY.done(step.outcome.created, step.outcome.updated)}
@@ -279,6 +285,19 @@ export default function MasterDataImportDialog({
               </Alert>
             )}
             {step.outcome.notRun > 0 && <Alert severity="info">{COPY.notRun(step.outcome.notRun)}</Alert>}
+            {step.outcome.uncertain.length > 0 && (
+              <>
+                <Typography variant="body2">{COPY.uncertain(step.outcome.uncertain.length)}</Typography>
+                <RowTable
+                  rows={step.outcome.uncertain.map((f) => ({
+                    line: f.line,
+                    label: f.label,
+                    chip: { label: COPY.checkChip, color: "warning" as const },
+                    lines: [f.message],
+                  }))}
+                />
+              </>
+            )}
             {step.outcome.failures.length > 0 && (
               <>
                 <Typography variant="body2">
@@ -430,7 +449,7 @@ interface RowTableRow {
   /** What a person calls the record. */
   label: string;
   /** What happens to the row. */
-  chip: { label: string; color: "success" | "info" | "error" };
+  chip: { label: string; color: "success" | "info" | "warning" | "error" };
   /** Why, one sentence per line. */
   lines: string[];
   /** A new row that looks like a record already on file. */

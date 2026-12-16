@@ -34,7 +34,8 @@ vi.mock("@api/http", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@api/http")>()),
   authedPost: (...args: unknown[]) => authedPost(...args),
 }));
-vi.mock("@hooks/useAccessToken", () => ({ useAccessToken: () => async () => "token" }));
+const getToken = vi.fn();
+vi.mock("@hooks/useAccessToken", () => ({ useAccessToken: () => getToken }));
 vi.mock("./useMasterDataMutations", () => ({
   createMasterDataRecord: (...args: unknown[]) => createRecord(...args),
   updateMasterDataRecord: (...args: unknown[]) => updateRecord(...args),
@@ -43,6 +44,7 @@ vi.mock("./useMasterDataMutations", () => ({
 }));
 
 const { fetchAllInvoiceAccountMappings, useRunImport } = await import("./useMasterDataTransfer");
+const { HttpError } = await import("@api/http");
 
 /** A planned create on the given line. */
 const create = (line: number): ImportAction => ({
@@ -77,6 +79,7 @@ describe("useRunImport", () => {
     createRecord.mockReset().mockResolvedValue(undefined);
     updateRecord.mockReset().mockResolvedValue(undefined);
     invalidate.mockReset().mockReturnValue(new Promise(() => {}));
+    getToken.mockReset().mockResolvedValue("token");
   });
 
   it("writes in file order, skips invalid rows, and carries on past a refusal", async () => {
@@ -86,7 +89,7 @@ describe("useRunImport", () => {
     });
     createRecord.mockImplementation(async (_tab: string, _token: string, body: { expenseType: string }) => {
       calls.push(`create ${body.expenseType}`);
-      if (body.expenseType === "T3") throw new Error("boom");
+      if (body.expenseType === "T3") throw new HttpError("/expense-types", 400, "");
     });
     const progress = vi.fn();
 
@@ -131,6 +134,39 @@ describe("useRunImport", () => {
     save();
     await flush();
     expect(invalidate).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not send a row stopped while its token was still being fetched", async () => {
+    let giveToken: (t: string) => void = () => {};
+    getToken.mockReturnValueOnce(new Promise<string>((resolve) => (giveToken = resolve)));
+    const controller = new AbortController();
+    const outcome = await runner()([create(2), create(3)], {
+      onProgress: () => setTimeout(() => controller.abort(), 0),
+      signal: controller.signal,
+    });
+
+    expect(outcome).toMatchObject({ created: 0, notRun: 2 });
+    expect(outcome.unconfirmed).toBeUndefined();
+    giveToken("token");
+    await flush();
+    expect(createRecord).not.toHaveBeenCalled();
+  });
+
+  it("reports a write with no answer as one to check, and a refusal as refused", async () => {
+    createRecord
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce(new HttpError("/x", 504, ""))
+      .mockRejectedValueOnce(new HttpError("/x", 400, ""));
+
+    const outcome = await runner()([create(2), create(3), create(4)], {
+      onProgress: vi.fn(),
+      signal: new AbortController().signal,
+    });
+
+    expect(outcome.uncertain.map((f) => f.line)).toEqual([2, 3]);
+    expect(outcome.failures.map((f) => f.line)).toEqual([4]);
+    // Either uncertain row may be saved, so the table is refreshed.
+    expect(invalidate).toHaveBeenCalledTimes(1);
   });
 
   it("invalidates nothing when nothing was written", async () => {

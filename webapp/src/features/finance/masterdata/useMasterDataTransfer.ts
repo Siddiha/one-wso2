@@ -16,7 +16,7 @@
 
 import { useCallback } from "react";
 import { serverMessage } from "@api/errors";
-import { authedGet, authedPost } from "@api/http";
+import { authedGet, authedPost, HttpError } from "@api/http";
 import { useAccessToken } from "@hooks/useAccessToken";
 import { financeMasterDataServiceUrls } from "@config/apiConfig";
 import type { ImportAction } from "./masterDataImportPlan";
@@ -114,8 +114,14 @@ export interface ImportOutcome {
   created: number;
   /** Records updated. */
   updated: number;
-  /** Rows the backend refused. */
+  /** Rows the backend answered with a refusal, so not saved. */
   failures: ImportFailure[];
+  /**
+   * Rows whose request got no usable answer — the connection failed, or a
+   * gateway gave up waiting. The backend may have saved them, so they are
+   * reported for the reader to check rather than as refused or written again.
+   */
+  uncertain: ImportFailure[];
   /**
    * The row whose write was still waiting for an answer when the run was
    * stopped. It may or may not have been saved, so it is reported for the
@@ -137,6 +143,14 @@ function whenAborted(signal: AbortSignal): Promise<"stopped"> {
   });
 }
 
+/** Gateway answers that say the backend was not heard from, not that it refused. */
+const NO_BACKEND_ANSWER_STATUSES = new Set([502, 504]);
+
+/** Whether a failed write may still have been saved: it never got the backend's own answer. */
+function isOutcomeUnknown(error: unknown): boolean {
+  return !(error instanceof HttpError) || NO_BACKEND_ANSWER_STATUSES.has(error.status);
+}
+
 /** Why a write failed, in the server's words when it gave short ones. */
 function failureMessage(action: WriteAction, error: unknown): string {
   const fromServer = serverMessage(error);
@@ -150,6 +164,9 @@ function failureMessage(action: WriteAction, error: unknown): string {
  *
  * One at a time so the backend's audit trail reads in the order the sheet
  * listed them. A refusal is recorded and the run carries on.
+ *
+ * A write that got no usable answer is reported as uncertain rather than
+ * refused, since the backend may have saved it.
  *
  * `signal` stops the run. A write still in flight is not awaited — the server
  * may hold it open indefinitely — and is not retried, since it may already
@@ -166,13 +183,23 @@ export function useRunImport(tab: MasterDataTab) {
       { onProgress, signal }: { onProgress: (done: number, total: number) => void; signal: AbortSignal },
     ): Promise<ImportOutcome> => {
       const writes = actions.filter((a): a is WriteAction => a.kind === "create" || a.kind === "update");
-      const outcome: ImportOutcome = { created: 0, updated: 0, failures: [], notRun: 0 };
+      const outcome: ImportOutcome = { created: 0, updated: 0, failures: [], uncertain: [], notRun: 0 };
       const stopSignalled = whenAborted(signal);
-      /** Sends one row's request, with a token fetched per row: a long run can outlive one. */
-      const sendRow = async (action: WriteAction) => {
+      /** Whether the row in flight has had its request sent, so Stop can tell sent from unsent. */
+      let requestSent = false;
+      /**
+       * Sends one row's request, with a token fetched per row: a long run can
+       * outlive one. Stop is checked again once the token arrives, so a row
+       * stopped while waiting for it is never sent.
+       */
+      const sendRow = async (action: WriteAction): Promise<"saved" | "notSent"> => {
+        requestSent = false;
         const token = await getAccessToken();
+        if (signal.aborted) return "notSent";
+        requestSent = true;
         if (action.kind === "create") await createMasterDataRecord(tab, token, action.payload);
         else await updateMasterDataRecord(tab, token, action.id, action.patch);
+        return "saved";
       };
 
       for (let i = 0; i < writes.length; i++) {
@@ -184,23 +211,31 @@ export function useRunImport(tab: MasterDataTab) {
         onProgress(i, writes.length);
         const inFlight = sendRow(action);
         try {
-          const result = await Promise.race([inFlight.then(() => "saved" as const), stopSignalled]);
-          if (result === "stopped") {
-            outcome.unconfirmed = { line: action.line, label: action.label };
-            outcome.notRun = writes.length - i - 1;
-            // If the server does save it after all, show it.
-            inFlight.then(() => void invalidate()).catch(() => {});
+          const result = await Promise.race([inFlight, stopSignalled]);
+          if (result !== "saved") {
+            if (requestSent) {
+              outcome.unconfirmed = { line: action.line, label: action.label };
+              outcome.notRun = writes.length - i - 1;
+              // If the server does save it after all, show it.
+              inFlight.then((r) => r === "saved" && void invalidate()).catch(() => {});
+            } else {
+              outcome.notRun = writes.length - i;
+            }
             break;
           }
           if (action.kind === "create") outcome.created++;
           else outcome.updated++;
         } catch (error) {
-          outcome.failures.push({ line: action.line, label: action.label, message: failureMessage(action, error) });
+          const failure = { line: action.line, label: action.label, message: failureMessage(action, error) };
+          if (isOutcomeUnknown(error)) outcome.uncertain.push(failure);
+          else outcome.failures.push(failure);
         }
       }
       onProgress(writes.length - outcome.notRun, writes.length);
-      // An unconfirmed row may already be saved, so it refreshes the table too.
-      if (outcome.created + outcome.updated > 0 || outcome.unconfirmed) void invalidate();
+      // An unconfirmed or uncertain row may already be saved, so it refreshes the table too.
+      if (outcome.created + outcome.updated > 0 || outcome.unconfirmed || outcome.uncertain.length > 0) {
+        void invalidate();
+      }
       return outcome;
     },
     [getAccessToken, invalidate, tab],

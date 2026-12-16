@@ -95,7 +95,7 @@ async function upload() {
 describe("MasterDataImportDialog", () => {
   beforeEach(() => {
     runImport.mockReset();
-    runImport.mockResolvedValue({ created: 1, updated: 1, failures: [], notRun: 0 });
+    runImport.mockResolvedValue({ created: 1, updated: 1, failures: [], uncertain: [], notRun: 0 });
   });
 
   it("shows what the file would do and writes nothing until confirmed", async () => {
@@ -129,6 +129,7 @@ describe("MasterDataImportDialog", () => {
       created: 0,
       updated: 1,
       failures: [{ line: 3, label: "Figma", message: "Duplicate expense type" }],
+      uncertain: [],
       notRun: 0,
     });
     show();
@@ -144,7 +145,14 @@ describe("MasterDataImportDialog", () => {
       (_actions: unknown, { signal }: { signal: AbortSignal }) =>
         new Promise((resolve) =>
           signal.addEventListener("abort", () =>
-            resolve({ created: 0, updated: 1, failures: [], unconfirmed: { line: 3, label: "Figma" }, notRun: 0 }),
+            resolve({
+              created: 0,
+              updated: 1,
+              failures: [],
+              uncertain: [],
+              unconfirmed: { line: 3, label: "Figma" },
+              notRun: 0,
+            }),
           ),
         ),
     );
@@ -154,6 +162,23 @@ describe("MasterDataImportDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Stop" }));
 
     expect(await screen.findByText(/Row 3 \(Figma\) was still waiting for the server/)).toBeInTheDocument();
+  });
+
+  it("lists rows that got no answer as ones to check, apart from refusals", async () => {
+    runImport.mockResolvedValue({
+      created: 1,
+      updated: 0,
+      failures: [],
+      uncertain: [{ line: 2, label: "Lucidchart", message: "Error updating data." }],
+      notRun: 0,
+    });
+    show();
+    await upload();
+    await userEvent.click(await screen.findByRole("button", { name: "Import 2 changes" }));
+
+    expect(await screen.findByText(/1 row got no answer from the server/)).toBeInTheDocument();
+    expect(screen.getByText("Check")).toBeInTheDocument();
+    expect(screen.queryByText(/refused by the server/)).not.toBeInTheDocument();
   });
 
   it("stops the run when the dialog goes away mid-import, so no further rows are sent", async () => {

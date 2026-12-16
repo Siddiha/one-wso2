@@ -157,6 +157,11 @@ export const MASTER_DATA_TRANSFER_COPY = {
   unconfirmed: (line: number, label: string) =>
     `Row ${line} (${label}) was still waiting for the server when the import stopped. ` +
     "It may or may not have been saved, so check that record before importing it again.",
+  uncertain: (n: number) =>
+    `${n} ${n === 1 ? "row" : "rows"} got no answer from the server. ` +
+    `${n === 1 ? "It" : "They"} may or may not have been saved, ` +
+    `so check ${n === 1 ? "that record" : "those records"} before importing again:`,
+  checkChip: "Check",
   notRun: (n: number) =>
     `${n} ${n === 1 ? "row was" : "rows were"} not imported because the import was stopped.`,
   chooseAnother: "Choose Another File",
