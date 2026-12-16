@@ -19,10 +19,14 @@
 // for that and masterDataImportPlan.ts for what an imported row turns into.
 
 import Papa from "papaparse";
+import { MASTER_DATA_TRANSFER_COPY } from "./masterDataUiText";
 import type { MasterDataTab } from "./masterDataTypes";
 import type { TransferSheet } from "./masterDataTransferColumns";
 
-/** Larger than any of these tables will plausibly be exported as. */
+/**
+ * The largest file an import accepts, in bytes: 5 MB, well above any of these
+ * tables as an export, so only a file that is not one is refused.
+ */
 export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
 
 /** The byte-order mark that makes Excel open a CSV as UTF-8 rather than ANSI. */
@@ -133,10 +137,10 @@ const isBlankRow = (cells: unknown[]) => cells.every((c) => String(c ?? "").trim
 /** Refuse a file that cannot be read at all, before reading it. */
 export function checkCsvFile(file: File): void {
   if (!file.name.toLowerCase().endsWith(".csv")) {
-    throw new MasterDataFileError("Upload a .csv file. In Excel, use File → Save As → CSV UTF-8.");
+    throw new MasterDataFileError(MASTER_DATA_TRANSFER_COPY.file.notCsv);
   }
   if (file.size > MAX_IMPORT_FILE_BYTES) {
-    throw new MasterDataFileError(`The file is over ${MAX_IMPORT_FILE_BYTES / (1024 * 1024)} MB.`);
+    throw new MasterDataFileError(MASTER_DATA_TRANSFER_COPY.file.tooLarge(MAX_IMPORT_FILE_BYTES / (1024 * 1024)));
   }
 }
 
@@ -154,10 +158,8 @@ export async function readCsvFile(file: File): Promise<SheetRow[]> {
   // it would silently become part of one value. Refused rather than guessed at.
   const quoting = parsed.errors.find((e) => e.type === "Quotes");
   if (quoting) {
-    const where = quoting.row !== undefined ? ` (row ${quoting.row + 1})` : "";
-    throw new MasterDataFileError(
-      `The CSV has a quoted value that never closes${where}. Fix the quotes and try again.`,
-    );
+    const row = quoting.row !== undefined ? quoting.row + 1 : undefined;
+    throw new MasterDataFileError(MASTER_DATA_TRANSFER_COPY.file.unclosedQuote(row));
   }
   const rows: SheetRow[] = [];
   let width: number | undefined;

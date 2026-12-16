@@ -219,19 +219,37 @@ function isBlank(value: unknown): boolean {
   return String(value ?? "").trim() === "";
 }
 
+/** One reason a form cannot be submitted yet. */
+export type FormProblem =
+  /** A required field is blank. */
+  | { kind: "required"; field: string }
+  /** Every field of an either-or group is blank. */
+  | { kind: "eitherOr"; fields: readonly string[] }
+  /** Engagement codes or suffixes the column cannot store as typed. */
+  | { kind: "engagementCodes"; codes: string[] }
+  /** A card number that does not match its provider's format. */
+  | { kind: "ccNumber"; provider: string; number: string };
+
 /**
- * Whether Submit may be enabled.
+ * Every reason the form cannot be submitted yet, in field order.
  *
  * Required means filled; an either-or group means at least one member filled;
- * and on the card tab the number must also match its provider's format.
+ * a mapping's engagement codes must be storable; and on the card tab the
+ * number must also match its provider's format.
+ *
+ * @param alsoOptional - Fields to treat as optional on top of the tab's own,
+ *   for a caller that may legitimately leave more blank.
  */
-export function isFormComplete(
+export function formProblems(
   tab: MasterDataTab,
   form: MasterDataPayload,
   row?: MasterDataRow,
-): boolean {
-  const optional = OPTIONAL_FIELDS[tab];
+  alsoOptional: readonly string[] = [],
+): FormProblem[] {
+  const problems: FormProblem[] = [];
+  const optional = [...OPTIONAL_FIELDS[tab], ...alsoOptional];
   const groups = EITHER_OR_GROUPS[tab];
+  const reported = new Set<readonly string[]>();
 
   for (const [key, value] of Object.entries(form)) {
     if (optional.includes(key)) continue;
@@ -239,28 +257,45 @@ export function isFormComplete(
     const group = groups.find((g) => g.includes(key));
     if (group) {
       // Satisfied by any member, so a blank one is only a failure when every
-      // other member is blank too.
+      // other member is blank too — and is reported once per group.
       const anyFilled = group.some((member) => !isBlank(form[member as keyof MasterDataPayload]));
-      if (!anyFilled) return false;
+      if (!anyFilled && !reported.has(group)) {
+        reported.add(group);
+        problems.push({ kind: "eitherOr", fields: group });
+      }
       continue;
     }
 
-    if (isBlank(value)) return false;
+    if (isBlank(value)) problems.push({ kind: "required", field: key });
   }
 
   // A storable engagement code is part of "filled in" for the same reason a
   // well-formed card number is below: the reader should not reach Submit on a
   // value the column cannot hold.
-  if (tab === "invoiceAccountMappings" && invalidEngagementCodes(form, row).length > 0) return false;
+  if (tab === "invoiceAccountMappings") {
+    const codes = invalidEngagementCodes(form, row);
+    if (codes.length > 0) problems.push({ kind: "engagementCodes", codes });
+  }
 
   // A well-formed card number is part of "filled in", not a separate check
   // the reader discovers only after pressing Submit.
   if (tab === "creditCards") {
     const { ccProviderCode, ccNumber } = form as CreditCardPayload;
-    if (ccProviderCode.length > 0 && !isCreditCardNumberValid(ccProviderCode, ccNumber)) return false;
+    if (ccProviderCode.length > 0 && ccNumber.length > 0 && !isCreditCardNumberValid(ccProviderCode, ccNumber)) {
+      problems.push({ kind: "ccNumber", provider: ccProviderCode, number: ccNumber });
+    }
   }
 
-  return true;
+  return problems;
+}
+
+/** Whether Submit may be enabled: the form has no `formProblems`. */
+export function isFormComplete(
+  tab: MasterDataTab,
+  form: MasterDataPayload,
+  row?: MasterDataRow,
+): boolean {
+  return formProblems(tab, form, row).length === 0;
 }
 
 /**

@@ -132,7 +132,8 @@ export const MASTER_DATA_TRANSFER_COPY = {
   title: (label: string) => `Import ${label}`,
   intro:
     "Upload a .csv file laid out like the export. Rows with an ID update that record; " +
-    "rows without one are added as new. A column left out of the file is left as it is.",
+    "rows without one are added as new. A column left out of the file is left as it is. " +
+    "Columns filled in from another one, such as GL Account Name, are for reference and are not imported.",
   choose: "Choose File",
   reading: "Reading the file…",
   waiting: (what: string) => `Waiting for ${what} to load…`,
@@ -156,8 +157,66 @@ export const MASTER_DATA_TRANSFER_COPY = {
   unconfirmed: (line: number, label: string) =>
     `Row ${line} (${label}) was still waiting for the server when the import stopped. ` +
     "It may or may not have been saved, so check that record before importing it again.",
-  notRun: (n: number) => `${n} ${n === 1 ? "row was" : "rows were"} not imported because the import was stopped.`,
+  notRun: (n: number) =>
+    `${n} ${n === 1 ? "row was" : "rows were"} not imported because the import was stopped.`,
   chooseAnother: "Choose Another File",
   cancel: "Cancel",
   close: "Close",
+  /** What a row with nothing else to call it is called in the review list. */
+  rowLabel: (line: number) => `Row ${line}`,
+  /** Why a whole file is refused. */
+  file: {
+    notCsv: "Upload a .csv file. In Excel, use File → Save As → CSV UTF-8.",
+    tooLarge: (mb: number) => `The file is over ${mb} MB.`,
+    unclosedQuote: (row?: number) =>
+      `The CSV has a quoted value that never closes${row !== undefined ? ` (row ${row})` : ""}. ` +
+      "Fix the quotes and try again.",
+    noData: "The file has no data.",
+    noRows: "The file has headers but no rows.",
+    tooManyRows: (rows: number, max: number) =>
+      `The file has ${rows.toLocaleString()} rows. Import at most ${max.toLocaleString()} at a time.`,
+    columnTwice: (heading: string) => `The column "${heading}" appears twice.`,
+    unknownColumns: (table: string, found: string[], expected: string[]) =>
+      `These columns are not part of ${table}: ${found.join(", ")}. ` +
+      "Check the file is an export of this table, or fix the headings. " +
+      `This table's columns are: ${expected.join(", ")}.`,
+    headersExpected: (expected: string[]) => `The first row should be the headers: ${expected.join(", ")}.`,
+  },
+  /** Why one row is refused, or what to watch for in it. */
+  row: {
+    fewerValues:
+      "This row has fewer values than the header row. " +
+      "A comma is missing, so its values may be in the wrong columns.",
+    moreValues:
+      "This row has more values than the header row. " +
+      'A value with a comma in it needs quotes, like "Travel, meals".',
+    cellError: (heading: string, code: string, cell: string) =>
+      `${heading} holds the spreadsheet error ${code} in cell ${cell}. Fix the cell, or clear it to clear the field.`,
+    noSuchId: (id: string) => `No record with ID "${id}". Leave the ID blank to add a new record.`,
+    idTwice: (id: number, line: number) =>
+      `ID ${id} is already on row ${line}. Each record can be changed once per import.`,
+    notOnFile: (what: string, value: string) => `${what} "${value}" is not one on file.`,
+    ambiguous: (what: string, value: string) =>
+      `${what} "${value}" matches more than one record. Set it from the form instead.`,
+    badStatus: (value: string) => `Status must be "active" or "inactive", not "${value}".`,
+    newIsActive: "A new record is always added as active. Add it, then set it inactive.",
+    notPositiveInteger: (heading: string, value: string) =>
+      `${heading} must be a positive whole number, not "${value}".`,
+    unknownCountry: (value: string) => `Country "${value}" is not one the subsidiary form offers.`,
+    badProvider: (providers: readonly string[], value: string) =>
+      `CC Provider Code must be ${providers.join(" or ")}, not "${value}".`,
+    employeeNotOnFile: (email: string) => `Employee Email "${email}" is not an employee on file.`,
+    leadsNotOnFile: (emails: string[]) => `Lead Emails not on file: ${emails.join(", ")}.`,
+    required: (heading: string) => `${heading} is required.`,
+    eitherOr: (headings: string[]) => `Fill in at least one of ${headings.join(" or ")}.`,
+    badEngagementCodes: (codes: string[]) =>
+      `Cannot be saved as typed: ${codes.join(", ")}. Use letters, digits, hyphens, dots or underscores only.`,
+    badCardNumber: (provider: string, number: string) =>
+      provider === "AMEX"
+        ? `CC Number "${number}" must look like 123-45678 for AMEX.`
+        : `CC Number "${number}" must look like 1234-5678 for SVB.`,
+    looksLikeExisting: (id: number) =>
+      `Looks like ID ${id}, already on file. Put its ID in the row to update it instead.`,
+    sameAsRow: (line: number) => `Same as the new record on row ${line}.`,
+  },
 } as const;

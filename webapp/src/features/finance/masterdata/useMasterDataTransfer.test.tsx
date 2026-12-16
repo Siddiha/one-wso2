@@ -117,7 +117,7 @@ describe("useRunImport", () => {
     expect(createRecord).toHaveBeenCalledTimes(1);
   });
 
-  it("refreshes the table again when a write left behind by Stop is saved after all", async () => {
+  it("refreshes the table at Stop, and again when the write left behind is saved after all", async () => {
     let save: () => void = () => {};
     createRecord.mockReturnValue(new Promise<void>((resolve) => (save = resolve)));
     const controller = new AbortController();
@@ -126,11 +126,11 @@ describe("useRunImport", () => {
       signal: controller.signal,
     });
     expect(outcome.unconfirmed).toEqual({ line: 2, label: "new 2" });
-    expect(invalidate).not.toHaveBeenCalled();
+    expect(invalidate).toHaveBeenCalledTimes(1);
 
     save();
     await flush();
-    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(invalidate).toHaveBeenCalledTimes(2);
   });
 
   it("invalidates nothing when nothing was written", async () => {

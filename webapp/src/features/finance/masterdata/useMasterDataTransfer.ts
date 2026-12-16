@@ -167,9 +167,9 @@ export function useRunImport(tab: MasterDataTab) {
     ): Promise<ImportOutcome> => {
       const writes = actions.filter((a): a is WriteAction => a.kind === "create" || a.kind === "update");
       const outcome: ImportOutcome = { created: 0, updated: 0, failures: [], notRun: 0 };
-      const stopped = whenAborted(signal);
+      const stopSignalled = whenAborted(signal);
       /** Sends one row's request, with a token fetched per row: a long run can outlive one. */
-      const write = async (action: WriteAction) => {
+      const sendRow = async (action: WriteAction) => {
         const token = await getAccessToken();
         if (action.kind === "create") await createMasterDataRecord(tab, token, action.payload);
         else await updateMasterDataRecord(tab, token, action.id, action.patch);
@@ -182,14 +182,14 @@ export function useRunImport(tab: MasterDataTab) {
           break;
         }
         onProgress(i, writes.length);
-        const pending = write(action);
+        const inFlight = sendRow(action);
         try {
-          const result = await Promise.race([pending.then(() => "saved" as const), stopped]);
+          const result = await Promise.race([inFlight.then(() => "saved" as const), stopSignalled]);
           if (result === "stopped") {
             outcome.unconfirmed = { line: action.line, label: action.label };
             outcome.notRun = writes.length - i - 1;
             // If the server does save it after all, show it.
-            pending.then(() => void invalidate()).catch(() => {});
+            inFlight.then(() => void invalidate()).catch(() => {});
             break;
           }
           if (action.kind === "create") outcome.created++;
@@ -199,7 +199,8 @@ export function useRunImport(tab: MasterDataTab) {
         }
       }
       onProgress(writes.length - outcome.notRun, writes.length);
-      if (outcome.created + outcome.updated > 0) void invalidate();
+      // An unconfirmed row may already be saved, so it refreshes the table too.
+      if (outcome.created + outcome.updated > 0 || outcome.unconfirmed) void invalidate();
       return outcome;
     },
     [getAccessToken, invalidate, tab],

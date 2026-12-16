@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Box,
@@ -61,7 +61,7 @@ type Step =
   | { name: "done"; outcome: ImportOutcome };
 
 /** Invalid rows first — they are what the reader has to act on — then the writes. */
-const ORDER: Record<ImportAction["kind"], number> = { invalid: 0, create: 1, update: 2, unchanged: 3 };
+const REVIEW_ORDER: Record<ImportAction["kind"], number> = { invalid: 0, create: 1, update: 2, unchanged: 3 };
 
 /** The chip each kind of row is marked with in the review list. */
 const ACTION_CHIP: Record<
@@ -74,7 +74,7 @@ const ACTION_CHIP: Record<
 };
 
 /** What the review list says about one row. */
-function details(action: ImportAction): string[] {
+function reviewDetails(action: ImportAction): string[] {
   switch (action.kind) {
     case "invalid":
       return action.errors;
@@ -117,6 +117,10 @@ export default function MasterDataImportDialog({
   const [step, setStep] = useState<Step>({ name: "choose" });
   const inputRef = useRef<HTMLInputElement>(null);
   const stopRef = useRef<AbortController | null>(null);
+  // Leaving the page mid-import — Back, or another link — unmounts the dialog
+  // and its Stop button with it, so the run is stopped here rather than left
+  // writing rows nobody can see or stop. A request already sent may still land.
+  useEffect(() => () => stopRef.current?.abort(), []);
   const { showSuccess, showError } = useNotifications();
   // Only the subsidiary sheet carries a country to check.
   const countries = useCountries(tab === "subsidiaries");
@@ -124,11 +128,11 @@ export default function MasterDataImportDialog({
   const runImport = useRunImport(tab);
 
   const allLookups = { ...lookups, countries: countries.data };
-  const missing = missingLookups(tab, allLookups);
+  const missingLookupNames = missingLookups(tab, allLookups);
   // A failed lookup never arrives, so waiting on it would leave the dialog
   // saying "Waiting…" for good. Said as a failure instead.
-  const failed = [...failedLookups, ...(countries.isError ? [LOOKUP_NAMES.countries] : [])].filter((name) =>
-    missing.includes(name),
+  const failedLookupNames = [...failedLookups, ...(countries.isError ? [LOOKUP_NAMES.countries] : [])].filter(
+    (name) => missingLookupNames.includes(name),
   );
   /** Asks for the failed option lists again: the page's, and the dialog's own countries. */
   const retryLookups = () => {
@@ -227,7 +231,7 @@ export default function MasterDataImportDialog({
               {COPY.intro}
             </Typography>
             {step.name === "choose" && step.error && <Alert severity="error">{step.error}</Alert>}
-            {failed.length > 0 ? (
+            {failedLookupNames.length > 0 ? (
               <Alert
                 severity="error"
                 action={
@@ -236,11 +240,11 @@ export default function MasterDataImportDialog({
                   </Button>
                 }
               >
-                {COPY.lookupsFailed(failed.join(" and "))}
+                {COPY.lookupsFailed(failedLookupNames.join(" and "))}
               </Alert>
             ) : (
-              missing.length > 0 && (
-                <Alert severity="info">{COPY.waiting(missing.join(" and "))}</Alert>
+              missingLookupNames.length > 0 && (
+                <Alert severity="info">{COPY.waiting(missingLookupNames.join(" and "))}</Alert>
               )
             )}
             {step.name === "reading" && (
@@ -328,7 +332,7 @@ export default function MasterDataImportDialog({
                 variant="contained"
                 startIcon={<UploadIcon size={16} />}
                 onClick={pickAnother}
-                disabled={busy || missing.length > 0}
+                disabled={busy || missingLookupNames.length > 0}
               >
                 {COPY.choose}
               </Button>
@@ -361,7 +365,7 @@ function ReviewStep({
     () =>
       plan.actions
         .filter((a) => a.kind !== "unchanged")
-        .sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.line - b.line),
+        .sort((a, b) => REVIEW_ORDER[a.kind] - REVIEW_ORDER[b.kind] || a.line - b.line),
     [plan.actions],
   );
   return (
@@ -404,7 +408,7 @@ function ReviewStep({
             line: a.line,
             label: a.label,
             chip: ACTION_CHIP[a.kind as keyof typeof ACTION_CHIP],
-            lines: details(a),
+            lines: reviewDetails(a),
             warn: a.kind === "create" && a.warnings.length > 0,
           }))}
         />

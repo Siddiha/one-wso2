@@ -156,6 +156,25 @@ describe("MasterDataImportDialog", () => {
     expect(await screen.findByText(/Row 3 \(Figma\) was still waiting for the server/)).toBeInTheDocument();
   });
 
+  it("stops the run when the dialog goes away mid-import, so no further rows are sent", async () => {
+    let signal: AbortSignal | undefined;
+    runImport.mockImplementation((_actions: unknown, options: { signal: AbortSignal }) => {
+      signal = options.signal;
+      return new Promise(() => {});
+    });
+    const { unmount } = render(
+      <NotificationsProvider>
+        <MasterDataImportDialog tab="expenseTypes" lookups={{ autoComplete }} onClose={vi.fn()} />
+      </NotificationsProvider>,
+    );
+    await upload();
+    await userEvent.click(await screen.findByRole("button", { name: "Import 2 changes" }));
+    expect(signal?.aborted).toBe(false);
+
+    unmount();
+    expect(signal?.aborted).toBe(true);
+  });
+
   it("says a lookup failed instead of waiting for it, and Retry asks the page to load it again", async () => {
     const onRetryLookups = vi.fn();
     render(

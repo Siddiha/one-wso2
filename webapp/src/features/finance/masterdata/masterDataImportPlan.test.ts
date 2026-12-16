@@ -291,6 +291,27 @@ describe("planImport — other tabs", () => {
     expect(action.kind).toBe("update");
   });
 
+  it("lets a legacy mapping with blank account fields be retired, but not a new mapping be added without them", () => {
+    const legacy: InvoiceAccountMapping = {
+      id: 15,
+      internalId: "",
+      accountNumber: "70000-001",
+      accountClassification: "",
+      engagementCodes: ["RND-GEN-INT"],
+      engagementCodeSuffixes: [],
+      invCostTypeId: 1,
+      costType: "Air Ticket",
+      department: null,
+      status: "active",
+    };
+    const retire = plan("invoiceAccountMappings", [["ID", "Status"], ["15", "inactive"]], {
+      existing: [legacy],
+      glCodes,
+      costTypes,
+    });
+    expect(retire.actions[0]).toMatchObject({ kind: "update", patch: { status: "inactive" } });
+  });
+
   it("leaves a mapping's derived account fields alone when its GL code is unchanged", () => {
     const mapping: InvoiceAccountMapping = {
       id: 14,
