@@ -24,6 +24,7 @@ import MasterDataDeleteDialog from "./MasterDataDeleteDialog";
 import MasterDataFormDialog from "./MasterDataFormDialog";
 import MasterDataGrid, { type MasterDataPagination } from "./MasterDataGrid";
 import MasterDataTransferButtons from "./MasterDataTransferButtons";
+import type { LookupName } from "./masterDataImportPlan";
 import { MASTER_DATA_FORM_COPY, MASTER_DATA_SNACK, MASTER_DATA_SUBTITLES } from "./masterDataUiText";
 import { isFinanceMasterDataBackendConfigured } from "./useMasterData";
 import {
@@ -67,6 +68,7 @@ export default function MasterDataScreen({
   exportRows,
   exportDisabled,
   failedLookups,
+  onRetryLookups,
 }: {
   tab: MasterDataTab;
   rows: MasterDataRow[];
@@ -90,8 +92,10 @@ export default function MasterDataScreen({
   exportRows?: () => Promise<MasterDataRow[]>;
   /** True while the page cannot yet say which rows Export would write. */
   exportDisabled?: boolean;
-  /** Option lists the page failed to load, by `LOOKUP_NAMES` name, for the import. */
-  failedLookups?: string[];
+  /** Option lists the page failed to load, for the import to report. */
+  failedLookups?: LookupName[];
+  /** Loads the failed option lists again, from the import's Retry. */
+  onRetryLookups?: () => void;
 }) {
   // `undefined` = closed. `null` = open for a NEW record. A row = editing it.
   // Three states in one value, because "the add dialog" and "the edit dialog"
@@ -118,6 +122,7 @@ export default function MasterDataScreen({
           exportDisabled={exportDisabled}
           lookups={{ glCodes, autoComplete, costTypes, employeeEmails }}
           failedLookups={failedLookups}
+          onRetryLookups={onRetryLookups}
         />
         <Button
           variant="contained"

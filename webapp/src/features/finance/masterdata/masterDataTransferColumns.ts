@@ -32,97 +32,31 @@ import type {
 /** How a list cell is written. Read back on commas, semicolons or line breaks. */
 const LIST_SEPARATOR = ", ";
 
-/**
- * One column of a tab's sheet.
- *
- * `field` names the payload key an import writes; a column without one is
- * exported for reference only (a GL code's account name, a subsidiary's
- * currency) and ignored when the file comes back, because it is derived from
- * another column rather than stored on the record.
- */
+/** One column of a tab's sheet. */
 export interface TransferColumn<R> {
+  /** The heading written on export and matched on import. */
   header: string;
-  get: (row: R) => string;
+  /** The cell's text for one record. */
+  readCell: (row: R) => string;
+  /**
+   * The payload key an import writes. Absent for a column exported for
+   * reference only — a GL code's account name, a subsidiary's currency —
+   * which is derived from another column rather than stored on the record.
+   */
   field?: string;
 }
 
-const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
-const list = (v: string[] | null | undefined) => (v ?? []).join(LIST_SEPARATOR);
-const status = (v: string | null | undefined) => str(v).toLowerCase();
+/** A value as cell text, with null and undefined as an empty cell. */
+const asCellText = (v: unknown) => (v === null || v === undefined ? "" : String(v));
 
-const ID_COLUMN = { header: "ID", get: (r: { id: number }) => str(r.id), field: "id" };
+/** A list of values as one cell. */
+const joinList = (v: string[] | null | undefined) => (v ?? []).join(LIST_SEPARATOR);
 
-/**
- * Per-tab columns, in the order they are written.
- *
- * Headers are matched case- and punctuation-insensitively on the way back in,
- * so "GL Code", "Gl code" and "gl_code" are the same column.
- */
-const TRANSFER_COLUMNS: { [T in MasterDataTab]: TransferColumn<RowOf<T>>[] } = {
-  subsidiaries: [
-    ID_COLUMN,
-    { header: "Subsidiary Legal Name", get: (r) => str(r.legalName), field: "legalName" },
-    { header: "Subsidiary Code", get: (r) => str(r.code), field: "code" },
-    { header: "Tax ID", get: (r) => str(r.taxCodeInternalId), field: "taxCodeInternalId" },
-    { header: "Tax Code", get: (r) => str(r.taxCode), field: "taxCode" },
-    { header: "Country", get: (r) => str(r.country), field: "country" },
-    { header: "Currency", get: (r) => str(r.currencyCode) },
-  ],
-  departments: [
-    ID_COLUMN,
-    { header: "Employee Department", get: (r) => str(r.employeeDepartment), field: "employeeDepartment" },
-    { header: "Engagement Code", get: (r) => str(r.engagementCode), field: "engagementCode" },
-    { header: "GL Code", get: (r) => str(r.glCode), field: "glCodeId" },
-    { header: "GL Internal ID", get: (r) => str(r.glCodeInternalId) },
-    { header: "GL Account Name", get: (r) => str(r.glAccountName) },
-    { header: "Cost Center", get: (r) => str(r.costCenter) },
-  ],
-  expenseTypes: [
-    ID_COLUMN,
-    { header: "Expense Category", get: (r) => str(r.expenseCategory), field: "expenseCategoryId" },
-    { header: "GL Code", get: (r) => str(r.glCode), field: "glCodeId" },
-    { header: "GL Internal ID", get: (r) => str(r.glCodeInternalId) },
-    { header: "GL Account Name", get: (r) => str(r.glAccountName) },
-    { header: "Cost Center", get: (r) => str(r.costCenter) },
-    { header: "Expense Type", get: (r) => str(r.expenseType), field: "expenseType" },
-    {
-      header: "Expense Type Description",
-      get: (r) => str(r.expenseTypeDescription),
-      field: "expenseTypeDescription",
-    },
-    { header: "Engagement Codes", get: (r) => list(r.engagementCodes), field: "engagementCodes" },
-    {
-      header: "Engagement Code Suffixes",
-      get: (r) => list(r.engagementCodeSuffixes),
-      field: "engagementCodeSuffixes",
-    },
-    { header: "Status", get: (r) => status(r.status), field: "status" },
-  ],
-  creditCards: [
-    ID_COLUMN,
-    { header: "CC Number", get: (r) => str(r.ccNumber), field: "ccNumber" },
-    { header: "CC Provider Code", get: (r) => str(r.ccProviderCode), field: "ccProviderCode" },
-    { header: "Employee Email", get: (r) => str(r.employeeEmail), field: "employeeEmail" },
-    { header: "Lead Emails", get: (r) => list(r.leadEmails), field: "leadEmails" },
-    { header: "Comment", get: (r) => str(r.comment), field: "comment" },
-    { header: "Status", get: (r) => status(r.status), field: "status" },
-  ],
-  invoiceAccountMappings: [
-    ID_COLUMN,
-    { header: "GL Code", get: (r) => str(r.accountNumber), field: "accountNumber" },
-    { header: "Account Name", get: (r) => str(r.accountClassification) },
-    { header: "Internal ID", get: (r) => str(r.internalId) },
-    { header: "Cost Type", get: (r) => str(r.costType), field: "invCostTypeId" },
-    { header: "Engagement Codes", get: (r) => list(r.engagementCodes), field: "engagementCodes" },
-    {
-      header: "Engagement Code Suffixes",
-      get: (r) => list(r.engagementCodeSuffixes),
-      field: "engagementCodeSuffixes",
-    },
-    { header: "Department", get: (r) => str(r.department) },
-    { header: "Status", get: (r) => status(r.status), field: "status" },
-  ],
-};
+/** A status as the forms compare it: lower-cased. */
+const lowerStatus = (v: string | null | undefined) => asCellText(v).toLowerCase();
+
+/** The record ID column every tab starts with. */
+const ID_COLUMN = { header: "ID", readCell: (r: { id: number }) => asCellText(r.id), field: "id" };
 
 /** The row type each tab's columns read from. */
 type RowOf<T extends MasterDataTab> = {
@@ -133,17 +67,95 @@ type RowOf<T extends MasterDataTab> = {
   invoiceAccountMappings: InvoiceAccountMapping;
 }[T];
 
+/**
+ * Per-tab columns, in the order they are written.
+ *
+ * Headers are matched case- and punctuation-insensitively on the way back in,
+ * so "GL Code", "Gl code" and "gl_code" are the same column.
+ */
+const TRANSFER_COLUMNS: { [T in MasterDataTab]: TransferColumn<RowOf<T>>[] } = {
+  subsidiaries: [
+    ID_COLUMN,
+    { header: "Subsidiary Legal Name", readCell: (r) => asCellText(r.legalName), field: "legalName" },
+    { header: "Subsidiary Code", readCell: (r) => asCellText(r.code), field: "code" },
+    { header: "Tax ID", readCell: (r) => asCellText(r.taxCodeInternalId), field: "taxCodeInternalId" },
+    { header: "Tax Code", readCell: (r) => asCellText(r.taxCode), field: "taxCode" },
+    { header: "Country", readCell: (r) => asCellText(r.country), field: "country" },
+    { header: "Currency", readCell: (r) => asCellText(r.currencyCode) },
+  ],
+  departments: [
+    ID_COLUMN,
+    {
+      header: "Employee Department",
+      readCell: (r) => asCellText(r.employeeDepartment),
+      field: "employeeDepartment",
+    },
+    { header: "Engagement Code", readCell: (r) => asCellText(r.engagementCode), field: "engagementCode" },
+    { header: "GL Code", readCell: (r) => asCellText(r.glCode), field: "glCodeId" },
+    { header: "GL Internal ID", readCell: (r) => asCellText(r.glCodeInternalId) },
+    { header: "GL Account Name", readCell: (r) => asCellText(r.glAccountName) },
+    { header: "Cost Center", readCell: (r) => asCellText(r.costCenter) },
+  ],
+  expenseTypes: [
+    ID_COLUMN,
+    { header: "Expense Category", readCell: (r) => asCellText(r.expenseCategory), field: "expenseCategoryId" },
+    { header: "GL Code", readCell: (r) => asCellText(r.glCode), field: "glCodeId" },
+    { header: "GL Internal ID", readCell: (r) => asCellText(r.glCodeInternalId) },
+    { header: "GL Account Name", readCell: (r) => asCellText(r.glAccountName) },
+    { header: "Cost Center", readCell: (r) => asCellText(r.costCenter) },
+    { header: "Expense Type", readCell: (r) => asCellText(r.expenseType), field: "expenseType" },
+    {
+      header: "Expense Type Description",
+      readCell: (r) => asCellText(r.expenseTypeDescription),
+      field: "expenseTypeDescription",
+    },
+    { header: "Engagement Codes", readCell: (r) => joinList(r.engagementCodes), field: "engagementCodes" },
+    {
+      header: "Engagement Code Suffixes",
+      readCell: (r) => joinList(r.engagementCodeSuffixes),
+      field: "engagementCodeSuffixes",
+    },
+    { header: "Status", readCell: (r) => lowerStatus(r.status), field: "status" },
+  ],
+  creditCards: [
+    ID_COLUMN,
+    { header: "CC Number", readCell: (r) => asCellText(r.ccNumber), field: "ccNumber" },
+    { header: "CC Provider Code", readCell: (r) => asCellText(r.ccProviderCode), field: "ccProviderCode" },
+    { header: "Employee Email", readCell: (r) => asCellText(r.employeeEmail), field: "employeeEmail" },
+    { header: "Lead Emails", readCell: (r) => joinList(r.leadEmails), field: "leadEmails" },
+    { header: "Comment", readCell: (r) => asCellText(r.comment), field: "comment" },
+    { header: "Status", readCell: (r) => lowerStatus(r.status), field: "status" },
+  ],
+  invoiceAccountMappings: [
+    ID_COLUMN,
+    { header: "GL Code", readCell: (r) => asCellText(r.accountNumber), field: "accountNumber" },
+    { header: "Account Name", readCell: (r) => asCellText(r.accountClassification) },
+    { header: "Internal ID", readCell: (r) => asCellText(r.internalId) },
+    { header: "Cost Type", readCell: (r) => asCellText(r.costType), field: "invCostTypeId" },
+    { header: "Engagement Codes", readCell: (r) => joinList(r.engagementCodes), field: "engagementCodes" },
+    {
+      header: "Engagement Code Suffixes",
+      readCell: (r) => joinList(r.engagementCodeSuffixes),
+      field: "engagementCodeSuffixes",
+    },
+    { header: "Department", readCell: (r) => asCellText(r.department) },
+    { header: "Status", readCell: (r) => lowerStatus(r.status), field: "status" },
+  ],
+};
+
 /** One tab's columns, typed for any row so callers need not narrow the tab first. */
 export function columnsFor(tab: MasterDataTab): TransferColumn<MasterDataRow>[] {
   return TRANSFER_COLUMNS[tab] as unknown as TransferColumn<MasterDataRow>[];
 }
 
-/** A header reduced to what identifies it: lower-case letters and digits. */
-export const headerKey = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
+/** A heading reduced to what identifies it: lower-case letters and digits. */
+export const headingKey = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 /** A sheet as plain strings: the header row, then one row per record. */
 export interface TransferSheet {
+  /** The column headings, in order. */
   headers: string[];
+  /** One array of cell text per record, in the same column order. */
   rows: string[][];
 }
 
@@ -152,19 +164,16 @@ export function toTransferSheet(tab: MasterDataTab, rows: MasterDataRow[]): Tran
   const columns = columnsFor(tab);
   return {
     headers: columns.map((c) => c.header),
-    rows: rows.map((row) => columns.map((c) => c.get(row))),
+    rows: rows.map((row) => columns.map((c) => c.readCell(row))),
   };
 }
 
-/** Only the columns an import reads, and no rows — a blank sheet to fill in. */
-export function importTemplate(tab: MasterDataTab): TransferSheet {
-  return { headers: columnsFor(tab).filter((c) => c.field).map((c) => c.header), rows: [] };
+/** The headings an import reads, for a message listing what the file should carry. */
+export function importHeadings(tab: MasterDataTab): string[] {
+  return columnsFor(tab).filter((c) => c.field).map((c) => c.header);
 }
 
-/**
- * The heading a payload field is read from, so a message can use the sheet's
- * own words. Falls back to the field name for one with no column.
- */
-export function headerOf(tab: MasterDataTab, field: string): string {
+/** The heading a payload field is read from, or the field name when it has none. */
+export function headingOf(tab: MasterDataTab, field: string): string {
   return columnsFor(tab).find((c) => c.field === field)?.header ?? field;
 }

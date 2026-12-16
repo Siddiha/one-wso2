@@ -44,13 +44,15 @@ import {
   type ImportAction,
   type ImportLookups,
   type ImportPlan,
+  type LookupName,
 } from "./masterDataImportPlan";
-import { MasterDataFileError, readTransferFile } from "./masterDataTransferFile";
+import { MasterDataFileError, readCsvFile } from "./masterDataTransferFile";
 import { MASTER_DATA_TRANSFER_COPY as COPY } from "./masterDataUiText";
 import { useCountries } from "./useMasterData";
 import { useFetchWholeTable, useRunImport, type ImportOutcome } from "./useMasterDataTransfer";
 import { MASTER_DATA_LABELS, type MasterDataTab } from "./masterDataTypes";
 
+/** Where the dialog is: choosing a file, reading it, reviewing the plan, writing it, or done. */
 type Step =
   | { name: "choose"; error?: string }
   | { name: "reading" }
@@ -61,6 +63,7 @@ type Step =
 /** Invalid rows first — they are what the reader has to act on — then the writes. */
 const ORDER: Record<ImportAction["kind"], number> = { invalid: 0, create: 1, update: 2, unchanged: 3 };
 
+/** The chip each kind of row is marked with in the review list. */
 const ACTION_CHIP: Record<
   Exclude<ImportAction["kind"], "unchanged">,
   { label: string; color: "success" | "info" | "error" }
@@ -85,7 +88,7 @@ function details(action: ImportAction): string[] {
 }
 
 /**
- * Upload a sheet, see what it would do, then do it.
+ * Upload a CSV, see what it would do, then do it.
  *
  * Three steps on purpose. Nothing is written until the reader has seen,
  * row by row, which records will be added, which updated and with which
@@ -97,13 +100,18 @@ export default function MasterDataImportDialog({
   tab,
   lookups,
   failedLookups = [],
+  onRetryLookups,
   onClose,
 }: {
+  /** The table the file is imported into. */
   tab: MasterDataTab;
   /** The option lists the page already holds. `existing` is read fresh here. */
   lookups: Omit<ImportLookups, "existing" | "countries">;
-  /** Lookups the page tried and failed to load, by their `LOOKUP_NAMES` name. */
-  failedLookups?: string[];
+  /** Option lists the page tried and failed to load. */
+  failedLookups?: LookupName[];
+  /** Asks the page to load its failed option lists again. */
+  onRetryLookups?: () => void;
+  /** Closes the dialog. */
   onClose: () => void;
 }) {
   const [step, setStep] = useState<Step>({ name: "choose" });
@@ -122,14 +130,20 @@ export default function MasterDataImportDialog({
   const failed = [...failedLookups, ...(countries.isError ? [LOOKUP_NAMES.countries] : [])].filter((name) =>
     missing.includes(name),
   );
+  /** Asks for the failed option lists again: the page's, and the dialog's own countries. */
+  const retryLookups = () => {
+    onRetryLookups?.();
+    if (countries.isError) void countries.refetch();
+  };
   const busy = step.name === "reading" || step.name === "running";
 
+  /** Reads the chosen file and the current records, and plans the import. */
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
     setStep({ name: "reading" });
     try {
       const [rows, existing] = await Promise.all([
-        readTransferFile(file),
+        readCsvFile(file),
         fetchWholeTable().catch(() => {
           throw new MasterDataFileError(COPY.loadFailed);
         }),
@@ -144,6 +158,7 @@ export default function MasterDataImportDialog({
     }
   };
 
+  /** Writes the plan, then shows what came of it. */
   const handleImport = async (plan: ImportPlan) => {
     const total = plan.counts.create + plan.counts.update;
     const controller = new AbortController();
@@ -169,23 +184,26 @@ export default function MasterDataImportDialog({
     setStep({ name: "done", outcome });
   };
 
+  /** Stops a running import after the row in flight. */
   const handleStop = () => {
     stopRef.current?.abort();
     setStep((prev) => (prev.name === "running" ? { ...prev, stopping: true } : prev));
   };
 
+  /** Opens the file picker. */
   const pickAnother = () => {
     // Cleared so picking the same file again — after fixing it — still fires.
     if (inputRef.current) inputRef.current.value = "";
     inputRef.current?.click();
   };
 
+  /** The hidden file input the Choose File buttons open. */
   const fileInput = (
     <input
       ref={inputRef}
       type="file"
       hidden
-      accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+      accept=".csv,text/csv"
       aria-label={COPY.choose}
       onChange={(e) => void handleFile(e.target.files?.[0])}
     />
@@ -210,7 +228,16 @@ export default function MasterDataImportDialog({
             </Typography>
             {step.name === "choose" && step.error && <Alert severity="error">{step.error}</Alert>}
             {failed.length > 0 ? (
-              <Alert severity="error">{COPY.lookupsFailed(failed.join(" and "))}</Alert>
+              <Alert
+                severity="error"
+                action={
+                  <Button color="inherit" size="small" onClick={retryLookups}>
+                    {COPY.retry}
+                  </Button>
+                }
+              >
+                {COPY.lookupsFailed(failed.join(" and "))}
+              </Alert>
             ) : (
               missing.length > 0 && (
                 <Alert severity="info">{COPY.waiting(missing.join(" and "))}</Alert>
@@ -319,8 +346,11 @@ function ReviewStep({
   fileName,
   progress,
 }: {
+  /** The plan being reviewed or written. */
   plan: ImportPlan;
+  /** The uploaded file's name, shown while reviewing. */
   fileName?: string;
+  /** How far the write has got, while it runs. */
   progress?: { done: number; total: number };
 }) {
   const { counts } = plan;
@@ -384,23 +414,27 @@ function ReviewStep({
 }
 
 /** Red for a refusal, amber for a warning on a new row, muted otherwise. */
-function detailColor(r: { chip: { color: string }; warn?: boolean }): string {
+function detailColor(r: RowTableRow): string {
   if (r.chip.color === "error") return "error.main";
   return r.warn ? "warning.main" : "text.secondary";
 }
 
+/** One line of the review or failure list. */
+interface RowTableRow {
+  /** The row's line number in the file. */
+  line: number;
+  /** What a person calls the record. */
+  label: string;
+  /** What happens to the row. */
+  chip: { label: string; color: "success" | "info" | "error" };
+  /** Why, one sentence per line. */
+  lines: string[];
+  /** A new row that looks like a record already on file. */
+  warn?: boolean;
+}
+
 /** Row number, record, what happens to it, and why. */
-function RowTable({
-  rows,
-}: {
-  rows: {
-    line: number;
-    label: string;
-    chip: { label: string; color: "success" | "info" | "error" };
-    lines: string[];
-    warn?: boolean;
-  }[];
-}) {
+function RowTable({ rows }: { /** The lines to list. */ rows: RowTableRow[] }) {
   return (
     <TableContainer sx={{ maxHeight: 360, border: 1, borderColor: "divider", borderRadius: 1 }}>
       <Table size="small" stickyHeader>

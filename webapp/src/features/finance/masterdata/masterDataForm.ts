@@ -41,7 +41,7 @@ import {
  */
 
 /** Fields that may be left blank. */
-const OPTIONAL_FIELDS: Record<MasterDataTab, readonly string[]> = {
+export const OPTIONAL_FIELDS: Record<MasterDataTab, readonly string[]> = {
   subsidiaries: [],
   departments: [],
   expenseTypes: ["expenseTypeDescription"],
@@ -60,7 +60,7 @@ const OPTIONAL_FIELDS: Record<MasterDataTab, readonly string[]> = {
  * at least one of the pair has to be filled. Both forms say so in as many
  * words ("Please fill in at least one of the following fields").
  */
-const EITHER_OR_GROUPS: Record<MasterDataTab, readonly (readonly string[])[]> = {
+export const EITHER_OR_GROUPS: Record<MasterDataTab, readonly (readonly string[])[]> = {
   subsidiaries: [],
   departments: [],
   expenseTypes: [["engagementCodes", "engagementCodeSuffixes"]],

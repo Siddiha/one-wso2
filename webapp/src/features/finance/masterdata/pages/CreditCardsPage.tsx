@@ -47,6 +47,7 @@ export default function CreditCardsPage() {
       onRetry={() => void query.refetch()}
       employeeEmails={emails.data}
       failedLookups={emails.isError ? [LOOKUP_NAMES.employeeEmails] : []}
+      onRetryLookups={() => void emails.refetch()}
     />
   );
 }

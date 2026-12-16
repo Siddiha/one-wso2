@@ -82,6 +82,7 @@ export default function ExpenseTypesPage() {
       onRetry={() => void query.refetch()}
       autoComplete={options.data}
       failedLookups={options.isError ? [LOOKUP_NAMES.expenseOptions] : []}
+      onRetryLookups={() => void options.refetch()}
       toolbar={
         <ToggleButton
           value="filters"

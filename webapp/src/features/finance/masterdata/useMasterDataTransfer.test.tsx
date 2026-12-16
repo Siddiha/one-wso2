@@ -16,8 +16,8 @@
 
 /**
  * Running an import against the backend, and reading a paged table whole.
- * The http helpers are stood in for; the order, the bookkeeping and the
- * stop are the real code.
+ * The requests are stood in for; the order, the bookkeeping and the stop are
+ * the real code.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,22 +26,25 @@ import type { ImportAction } from "./masterDataImportPlan";
 import { MASTER_DATA_SNACK } from "./masterDataUiText";
 
 const authedPost = vi.fn();
-const authedPatch = vi.fn();
+const createRecord = vi.fn();
+const updateRecord = vi.fn();
 const invalidate = vi.fn();
 
 vi.mock("@api/http", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@api/http")>()),
   authedPost: (...args: unknown[]) => authedPost(...args),
-  authedPatch: (...args: unknown[]) => authedPatch(...args),
 }));
 vi.mock("@hooks/useAccessToken", () => ({ useAccessToken: () => async () => "token" }));
 vi.mock("./useMasterDataMutations", () => ({
+  createMasterDataRecord: (...args: unknown[]) => createRecord(...args),
+  updateMasterDataRecord: (...args: unknown[]) => updateRecord(...args),
   useInvalidateTab: () => invalidate,
   describeUpdateError: () => "Error updating data.",
 }));
 
 const { fetchAllInvoiceAccountMappings, useRunImport } = await import("./useMasterDataTransfer");
 
+/** A planned create on the given line. */
 const create = (line: number): ImportAction => ({
   kind: "create",
   line,
@@ -49,6 +52,8 @@ const create = (line: number): ImportAction => ({
   payload: { expenseType: `T${line}` } as never,
   warnings: [],
 });
+
+/** A planned update of record `id` on the given line. */
 const update = (line: number, id: number): ImportAction => ({
   kind: "update",
   line,
@@ -57,26 +62,30 @@ const update = (line: number, id: number): ImportAction => ({
   patch: { status: "inactive" } as never,
   fields: ["Status"],
 });
+
+/** A row the plan refused. */
 const invalid = (line: number): ImportAction => ({ kind: "invalid", line, label: "bad", errors: ["x"] });
 
-function runner() {
-  return renderHook(() => useRunImport("expenseTypes")).result.current;
-}
+/** The import runner, as a page would get it. */
+const runner = () => renderHook(() => useRunImport("expenseTypes")).result.current;
+
+/** Lets pending promise callbacks run. */
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("useRunImport", () => {
   beforeEach(() => {
-    authedPost.mockReset().mockResolvedValue(null);
-    authedPatch.mockReset().mockResolvedValue(null);
+    createRecord.mockReset().mockResolvedValue(undefined);
+    updateRecord.mockReset().mockResolvedValue(undefined);
     invalidate.mockReset().mockReturnValue(new Promise(() => {}));
   });
 
   it("writes in file order, skips invalid rows, and carries on past a refusal", async () => {
     const calls: string[] = [];
-    authedPatch.mockImplementation(async (url: string) => {
-      calls.push(`PATCH ${url.split("/").pop()}`);
+    updateRecord.mockImplementation(async (_tab: string, _token: string, id: number) => {
+      calls.push(`update ${id}`);
     });
-    authedPost.mockImplementation(async (_url: string, _t: string, body: { expenseType: string }) => {
-      calls.push(`POST ${body.expenseType}`);
+    createRecord.mockImplementation(async (_tab: string, _token: string, body: { expenseType: string }) => {
+      calls.push(`create ${body.expenseType}`);
       if (body.expenseType === "T3") throw new Error("boom");
     });
     const progress = vi.fn();
@@ -86,30 +95,42 @@ describe("useRunImport", () => {
       signal: new AbortController().signal,
     });
 
-    expect(calls).toEqual(["PATCH 7", "POST T3", "POST T5"]);
+    expect(calls).toEqual(["update 7", "create T3", "create T5"]);
     expect(outcome).toMatchObject({ created: 1, updated: 1, notRun: 0 });
-    expect(outcome.failures).toEqual([
-      { line: 3, label: "new 3", message: MASTER_DATA_SNACK.error.adding },
-    ]);
+    expect(outcome.failures).toEqual([{ line: 3, label: "new 3", message: MASTER_DATA_SNACK.error.adding }]);
     expect(progress).toHaveBeenLastCalledWith(3, 3);
     // Started, not awaited — the outcome came back although this never settles.
     expect(invalidate).toHaveBeenCalledTimes(1);
   });
 
   it("stops without waiting on a write that never answers, and does not send it again", async () => {
-    authedPost.mockReturnValue(new Promise(() => {}));
+    createRecord.mockReturnValue(new Promise(() => {}));
     const controller = new AbortController();
-    const run = runner()([update(2, 7), create(3), create(4)], {
+    const outcome = await runner()([update(2, 7), create(3), create(4)], {
       onProgress: (done) => {
         if (done === 1) setTimeout(() => controller.abort(), 0);
       },
       signal: controller.signal,
     });
 
-    const outcome = await run;
-
     expect(outcome).toMatchObject({ updated: 1, created: 0, unconfirmed: { line: 3 }, notRun: 1 });
-    expect(authedPost).toHaveBeenCalledTimes(1);
+    expect(createRecord).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes the table again when a write left behind by Stop is saved after all", async () => {
+    let save: () => void = () => {};
+    createRecord.mockReturnValue(new Promise<void>((resolve) => (save = resolve)));
+    const controller = new AbortController();
+    const outcome = await runner()([create(2)], {
+      onProgress: () => setTimeout(() => controller.abort(), 0),
+      signal: controller.signal,
+    });
+    expect(outcome.unconfirmed).toEqual({ line: 2, label: "new 2" });
+    expect(invalidate).not.toHaveBeenCalled();
+
+    save();
+    await flush();
+    expect(invalidate).toHaveBeenCalledTimes(1);
   });
 
   it("invalidates nothing when nothing was written", async () => {
@@ -119,6 +140,7 @@ describe("useRunImport", () => {
 });
 
 describe("fetchAllInvoiceAccountMappings", () => {
+  /** `n` mappings with ids from `start`. */
   const page = (n: number, start: number) => Array.from({ length: n }, (_, i) => ({ id: start + i }));
 
   beforeEach(() => authedPost.mockReset());

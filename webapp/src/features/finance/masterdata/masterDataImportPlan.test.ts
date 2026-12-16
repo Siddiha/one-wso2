@@ -127,17 +127,19 @@ describe("planImport — expense types", () => {
     expect(errorsOn(result.actions, 2)).toMatch(/#N\/A in cell B2/);
   });
 
-  it("refuses a short row rather than reading its missing values as blanks", () => {
+  it("refuses a row with too few or too many values rather than guessing its columns", () => {
     const result = planImport(
       "expenseTypes",
       [
         { line: 1, cells: ["ID", "Status", "Expense Type Description"] },
-        { line: 2, cells: ["7", "inactive"], short: true },
+        { line: 2, cells: ["7", "inactive"], widthMismatch: "short" },
+        { line: 3, cells: ["7", "inactive", "Travel", " meals"], widthMismatch: "long" },
       ],
       expenseLookups(),
     );
-    expect(result.counts.invalid).toBe(1);
+    expect(result.counts.invalid).toBe(2);
     expect(errorsOn(result.actions, 2)).toMatch(/fewer values than the header/);
+    expect(errorsOn(result.actions, 3)).toMatch(/needs quotes/);
   });
 
   it("adds a row without an ID, created active with no status sent", () => {
@@ -174,7 +176,6 @@ describe("planImport — expense types", () => {
     expect(errorsOn(actions, 2)).toMatch(/No record with ID "99"/);
     expect(errorsOn(actions, 3)).toMatch(/Expense category "Nope" is not one on file/);
     expect(errorsOn(actions, 4)).toMatch(/Expense Type is required/);
-    expect(errorsOn(actions, 4)).toMatch(/SAL GEN/);
     expect(errorsOn(actions, 5)).toMatch(/always added as active/);
   });
 
@@ -275,6 +276,19 @@ describe("planImport — other tabs", () => {
         engagementCodeSuffixes: ["RND-CON"],
       },
     });
+  });
+
+  it("checks engagement code characters on mappings, as the mapping form does, and not on expense types", () => {
+    const mappingGrid = [
+      ["GL Code", "Cost Type", "Engagement Codes"],
+      ["61033-003", "Air Ticket", "RND GEN"],
+    ];
+    const mapping = plan("invoiceAccountMappings", mappingGrid, { existing: [], glCodes, costTypes });
+    expect(errorsOn(mapping.actions, 2)).toMatch(/Cannot be saved as typed: RND GEN/);
+
+    const typeGrid = [["ID", "Engagement Codes"], ["7", "SAL GEN"]];
+    const [action] = plan("expenseTypes", typeGrid, expenseLookups()).actions;
+    expect(action.kind).toBe("update");
   });
 
   it("leaves a mapping's derived account fields alone when its GL code is unchanged", () => {

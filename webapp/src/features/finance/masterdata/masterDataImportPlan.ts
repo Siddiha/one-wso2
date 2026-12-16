@@ -14,33 +14,32 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// What importing a sheet into a master-data table would do, row by row.
+// What importing a CSV into a master-data table would do, row by row.
 //
-// There is no bulk endpoint, and none is needed: every option list a form
-// resolves a name against (GL codes, expense categories, cost types,
-// countries, employee emails) is already pulled by the screens, so a row can
-// be turned into exactly the payload the Add or Edit form would have sent and
-// written through the same per-record endpoints. That keeps every rule the
-// forms enforce in force for an import as well.
+// There is no bulk endpoint. Every option list a form resolves a name against
+// is already loaded by the screens, so a row is turned into exactly the
+// payload the Add or Edit form would have sent, and written through the same
+// per-record endpoints with the same rules.
 //
 // A row with an ID updates that record with only the fields that changed; a
-// row without one adds a new record. A column left out of the file entirely
-// leaves that field as it is, so a sheet of just "ID" and "Status" is a bulk
-// retire.
+// row without one adds a new record. A column left out of the file leaves that
+// field as it is, so a sheet of just "ID" and "Status" is a bulk retire.
 
 import {
   changedFields,
+  EITHER_OR_GROUPS,
   initialFormData,
   invalidEngagementCodes,
   isCreditCardNumberValid,
   isFormComplete,
+  OPTIONAL_FIELDS,
 } from "./masterDataForm";
-import { columnsFor, headerKey, headerOf, importTemplate } from "./masterDataTransferColumns";
+import { columnsFor, headingKey, headingOf, importHeadings } from "./masterDataTransferColumns";
 import { MasterDataFileError, SheetCellError, type SheetRow } from "./masterDataTransferFile";
 import {
   CREDIT_CARD_PROVIDERS,
-  MASTER_DATA_STATUS,
   MASTER_DATA_LABELS,
+  MASTER_DATA_STATUS,
   type CreditCard,
   type CreditCardPayload,
   type Department,
@@ -67,16 +66,21 @@ export const MAX_IMPORT_ROWS = 2000;
 export interface ImportLookups {
   /** Every record on the tab, not only the page or filter on screen. */
   existing: MasterDataRow[];
+  /** The GL code list, for departments and mappings. */
   glCodes?: GlCode[];
+  /** Expense categories and GL codes, for expense types. */
   autoComplete?: ExpenseTypeAutoComplete;
+  /** Cost types, for mappings. */
   costTypes?: InvoiceCostType[];
-  /** Country name → currency. */
+  /** Country name → currency, for subsidiaries. */
   countries?: Readonly<Record<string, string>>;
+  /** The employee directory, for credit cards. */
   employeeEmails?: string[];
 }
 
+/** What every import action carries. */
 interface ActionBase {
-  /** The row's number in the spreadsheet, as the spreadsheet shows it. */
+  /** The row's line number in the file. */
   line: number;
   /** What a person would call the record: its expense type, card number, …. */
   label: string;
@@ -91,11 +95,13 @@ export type ImportAction =
 
 /** Every row's action, in file order, and how many there are of each kind. */
 export interface ImportPlan {
+  /** One action per row, in file order — the order they are written in. */
   actions: ImportAction[];
+  /** How many actions there are of each kind. */
   counts: Record<ImportAction["kind"], number>;
 }
 
-/** The lookup each tab cannot be planned without, under the name the dialog shows. */
+/** Each lookup an import can wait on, under the name the dialog shows. */
 export const LOOKUP_NAMES = {
   glCodes: "GL codes",
   expenseOptions: "expense categories and GL codes",
@@ -104,15 +110,17 @@ export const LOOKUP_NAMES = {
   employeeEmails: "employee emails",
 } as const;
 
+/** One of the `LOOKUP_NAMES`. */
+export type LookupName = (typeof LOOKUP_NAMES)[keyof typeof LOOKUP_NAMES];
+
 /**
- * Which lookups a tab's import cannot do without.
+ * The lookups a tab's import cannot be planned without that have not arrived.
  *
- * Planning against an option list that has not arrived would report every
- * GL code as "not on file" or, for the employee directory, could not tell a
- * real address from a typo — so the dialog waits for these instead.
+ * Planning against a missing option list would report every GL code as "not
+ * on file", or could not tell a real employee address from a typo.
  */
-export function missingLookups(tab: MasterDataTab, lookups: Omit<ImportLookups, "existing">): string[] {
-  const missing: string[] = [];
+export function missingLookups(tab: MasterDataTab, lookups: Omit<ImportLookups, "existing">): LookupName[] {
+  const missing: LookupName[] = [];
   if ((tab === "departments" || tab === "invoiceAccountMappings") && !lookups.glCodes) {
     missing.push(LOOKUP_NAMES.glCodes);
   }
@@ -138,17 +146,18 @@ function columnLetter(index: number): string {
 }
 
 /**
- * A record ID or other positive whole number, or undefined when the text is
- * not one that a JavaScript number holds exactly. A digit string past 2^53
- * would round to a neighbouring value and could address the wrong record.
+ * A positive whole number, or undefined when the text is not one that a
+ * JavaScript number holds exactly — a digit string past 2^53 would round to a
+ * neighbouring value and could address the wrong record.
  */
-function positiveInteger(text: string): number | undefined {
+function parsePositiveInteger(text: string): number | undefined {
   if (!/^\d+$/.test(text)) return undefined;
   const n = Number(text);
   return Number.isSafeInteger(n) && n > 0 ? n : undefined;
 }
 
-function splitList(raw: string): string[] {
+/** A list cell split into its values, trimmed and without repeats. */
+function splitListCell(raw: string): string[] {
   const seen = new Set<string>();
   return raw
     .split(/[,;\r\n]+/)
@@ -156,7 +165,8 @@ function splitList(raw: string): string[] {
     .filter((s) => s && !seen.has(s) && seen.add(s));
 }
 
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** Whether two names are the same, ignoring case and surrounding spaces. */
+const sameIgnoringCase = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /**
  * One name resolved to the id it stands for.
@@ -172,8 +182,8 @@ function resolveId(
   current: { id: number; label: string } | undefined,
   what: string,
 ): { id: number } | { error: string } {
-  if (current && same(text, current.label)) return { id: current.id };
-  const matches = options.filter((o) => same(o.label, text));
+  if (current && sameIgnoringCase(text, current.label)) return { id: current.id };
+  const matches = options.filter((o) => sameIgnoringCase(o.label, text));
   if (matches.length === 1) return { id: matches[0].id };
   if (matches.length > 1) {
     const kept = current && matches.find((m) => m.id === current.id);
@@ -184,13 +194,13 @@ function resolveId(
 }
 
 /**
- * Status, as the forms treat it: only an edit carries one.
+ * The status an edit should carry, or undefined to leave it as it is.
  *
- * A new record is always created active by the backend, which refuses the
- * field outright on a create — so "inactive" on a new row is an error rather
- * than something silently dropped. A blank cell leaves the status as it is.
+ * Only an edit carries one: a new record is always created active, and the
+ * backend refuses the field on a create, so "inactive" on a new row is an
+ * error rather than something silently dropped.
  */
-function readStatus(raw: string, isCreate: boolean, errors: string[]): string | undefined {
+function parseStatus(raw: string, isCreate: boolean, errors: string[]): string | undefined {
   const v = raw.toLowerCase();
   if (v === "") return undefined;
   if (v !== MASTER_DATA_STATUS.active && v !== MASTER_DATA_STATUS.inactive) {
@@ -222,16 +232,18 @@ function buildForm(
 ): MasterDataPayload {
   const isCreate = !row;
   const form = initialFormData(tab, row) as unknown as Record<string, unknown>;
-  const text = (field: string) => {
+  /** Copies a text cell into its field. */
+  const setText = (field: string) => {
     const v = cell(field);
     if (v !== undefined) form[field] = v;
   };
-  const items = (field: string) => {
+  /** Copies a list cell into its field. */
+  const setList = (field: string) => {
     const v = cell(field);
-    if (v !== undefined) form[field] = splitList(v);
+    if (v !== undefined) form[field] = splitListCell(v);
   };
-  /** A name column written to its id field; blank clears it to "nothing chosen". */
-  const resolved = (
+  /** Resolves a name cell to its id field; blank clears it to "nothing chosen". */
+  const setResolvedId = (
     field: string,
     what: string,
     options: LabelledId[],
@@ -247,38 +259,39 @@ function buildForm(
     if ("id" in found) form[field] = found.id;
     else errors.push(found.error);
   };
-  const withStatus = () => {
+  /** Copies the Status cell, when the row may carry one. */
+  const setStatus = () => {
     const v = cell("status");
     if (v === undefined) return;
-    const s = readStatus(v, isCreate, errors);
+    const s = parseStatus(v, isCreate, errors);
     if (s !== undefined) form.status = s;
   };
 
   switch (tab) {
     case "subsidiaries": {
       const r = row as Subsidiary | undefined;
-      ["legalName", "code", "taxCode"].forEach(text);
+      ["legalName", "code", "taxCode"].forEach(setText);
       const taxId = cell("taxCodeInternalId");
       if (taxId !== undefined) {
-        const n = positiveInteger(taxId);
+        const n = parsePositiveInteger(taxId);
         if (taxId === "") form.taxCodeInternalId = 0;
         else if (n !== undefined) form.taxCodeInternalId = n;
-        else errors.push(`${headerOf(tab, "taxCodeInternalId")} must be a positive whole number, not "${taxId}".`);
+        else errors.push(`${headingOf(tab, "taxCodeInternalId")} must be a positive whole number, not "${taxId}".`);
       }
       const country = cell("country");
       if (country === "") form.country = "";
       else if (country !== undefined) {
-        const known = Object.keys(lookups.countries ?? {}).find((c) => same(c, country));
+        const known = Object.keys(lookups.countries ?? {}).find((c) => sameIgnoringCase(c, country));
         if (known) form.country = known;
-        else if (r && same(r.country, country)) form.country = r.country;
+        else if (r && sameIgnoringCase(r.country, country)) form.country = r.country;
         else errors.push(`Country "${country}" is not one the subsidiary form offers.`);
       }
       break;
     }
     case "departments": {
       const r = row as Department | undefined;
-      ["employeeDepartment", "engagementCode"].forEach(text);
-      resolved(
+      ["employeeDepartment", "engagementCode"].forEach(setText);
+      setResolvedId(
         "glCodeId",
         "GL code",
         (lookups.glCodes ?? []).map((g) => ({ id: g.id, label: g.glCode })),
@@ -288,43 +301,41 @@ function buildForm(
     }
     case "expenseTypes": {
       const r = row as ExpenseType | undefined;
-      ["expenseType", "expenseTypeDescription"].forEach(text);
-      ["engagementCodes", "engagementCodeSuffixes"].forEach(items);
-      resolved(
+      ["expenseType", "expenseTypeDescription"].forEach(setText);
+      ["engagementCodes", "engagementCodeSuffixes"].forEach(setList);
+      setResolvedId(
         "expenseCategoryId",
         "Expense category",
         lookups.autoComplete?.expenseCategoryIds ?? [],
         r ? { id: r.expenseCategoryId, label: r.expenseCategory } : undefined,
       );
-      resolved(
+      setResolvedId(
         "glCodeId",
         "GL code",
         lookups.autoComplete?.glCodeIds ?? [],
         r ? { id: r.glCodeId, label: r.glCode } : undefined,
       );
-      withStatus();
+      setStatus();
       break;
     }
     case "creditCards": {
       const r = row as CreditCard | undefined;
-      ["ccNumber", "comment"].forEach(text);
+      ["ccNumber", "comment"].forEach(setText);
       const provider = cell("ccProviderCode");
       if (provider !== undefined) {
-        const known = CREDIT_CARD_PROVIDERS.find((p) => same(p, provider));
+        const known = CREDIT_CARD_PROVIDERS.find((p) => sameIgnoringCase(p, provider));
         if (known) form.ccProviderCode = known;
         else if (provider === "") form.ccProviderCode = "";
         else errors.push(`CC Provider Code must be ${CREDIT_CARD_PROVIDERS.join(" or ")}, not "${provider}".`);
       }
-      // The directory's own spelling of an address, or undefined when it is not
-      // an employee on file — including while the directory is unavailable, so
-      // an address the pickers could never offer is never accepted.
-      const onFile = (email: string) => lookups.employeeEmails?.find((e) => same(e, email));
+      /** The directory's own spelling of an address, or undefined when it is not on file. */
+      const directoryEmail = (email: string) => lookups.employeeEmails?.find((e) => sameIgnoringCase(e, email));
       const employee = cell("employeeEmail");
       if (employee !== undefined) {
-        if (r && same(r.employeeEmail, employee)) form.employeeEmail = r.employeeEmail;
+        if (r && sameIgnoringCase(r.employeeEmail, employee)) form.employeeEmail = r.employeeEmail;
         else if (employee === "") form.employeeEmail = "";
         else {
-          const found = onFile(employee);
+          const found = directoryEmail(employee);
           if (found) form.employeeEmail = found;
           else errors.push(`Employee Email "${employee}" is not an employee on file.`);
         }
@@ -333,26 +344,26 @@ function buildForm(
       if (leads !== undefined) {
         const stored = r?.leadEmails ?? [];
         const values: string[] = [];
-        const unknown: string[] = [];
-        for (const e of splitList(leads)) {
-          const found = stored.find((s) => same(s, e)) ?? onFile(e);
+        const notOnFile: string[] = [];
+        for (const e of splitListCell(leads)) {
+          const found = stored.find((s) => sameIgnoringCase(s, e)) ?? directoryEmail(e);
           if (found) values.push(found);
-          else unknown.push(e);
+          else notOnFile.push(e);
         }
-        if (unknown.length > 0) errors.push(`Lead Emails not on file: ${unknown.join(", ")}.`);
+        if (notOnFile.length > 0) errors.push(`Lead Emails not on file: ${notOnFile.join(", ")}.`);
         form.leadEmails = values;
       }
-      withStatus();
+      setStatus();
       break;
     }
     case "invoiceAccountMappings": {
       const r = row as InvoiceAccountMapping | undefined;
-      ["engagementCodes", "engagementCodeSuffixes"].forEach(items);
+      ["engagementCodes", "engagementCodeSuffixes"].forEach(setList);
       const gl = cell("accountNumber");
-      if (gl !== undefined && !(r && same(r.accountNumber, gl))) {
+      if (gl !== undefined && !(r && sameIgnoringCase(r.accountNumber, gl))) {
         // As in the form, the account name, internal ID and department all
         // come with the GL code and cannot be set apart from it.
-        const matches = gl === "" ? [] : (lookups.glCodes ?? []).filter((g) => same(g.glCode, gl));
+        const matches = gl === "" ? [] : (lookups.glCodes ?? []).filter((g) => sameIgnoringCase(g.glCode, gl));
         if (gl === "") {
           Object.assign(form, { accountNumber: "", accountClassification: "", internalId: "", department: "" });
         } else if (matches.length === 1) {
@@ -369,13 +380,13 @@ function buildForm(
           errors.push(`GL code "${gl}" is not one on file.`);
         }
       }
-      resolved(
+      setResolvedId(
         "invCostTypeId",
         "Cost type",
         (lookups.costTypes ?? []).map((c) => ({ id: c.id, label: c.name })),
         r ? { id: r.invCostTypeId, label: r.costType } : undefined,
       );
-      withStatus();
+      setStatus();
       break;
     }
   }
@@ -384,37 +395,42 @@ function buildForm(
 
 // ---- Checking a finished form ---------------------------------------------------
 
-/** Fields a row may leave blank, as the forms have them. */
-const OPTIONAL: Record<MasterDataTab, readonly string[]> = {
+/**
+ * Fields an import may leave blank on top of the form's own optional ones.
+ *
+ * Status, because only an edit carries one and a blank cell leaves it as it
+ * is; and on mappings the two account fields that come with the GL code,
+ * which a legacy row may hold blank.
+ */
+const IMPORT_OPTIONAL_EXTRAS: Record<MasterDataTab, readonly string[]> = {
   subsidiaries: [],
   departments: [],
-  expenseTypes: ["expenseTypeDescription", "status"],
-  creditCards: ["comment", "status"],
-  invoiceAccountMappings: ["department", "status", "internalId", "accountClassification"],
+  expenseTypes: ["status"],
+  creditCards: ["status"],
+  invoiceAccountMappings: ["status", "internalId", "accountClassification"],
 };
 
-/** Pairs where one of the two will do. */
-const EITHER_OR: Partial<Record<MasterDataTab, readonly string[]>> = {
-  expenseTypes: ["engagementCodes", "engagementCodeSuffixes"],
-  invoiceAccountMappings: ["engagementCodes", "engagementCodeSuffixes"],
-};
-
-const blank = (v: unknown) =>
+/** Whether a form value counts as not filled in. */
+const isBlankValue = (v: unknown) =>
   Array.isArray(v) ? v.length === 0 : typeof v === "number" ? v === 0 : String(v ?? "").trim() === "";
 
 /** What is wrong with a finished form, in the sheet's own words. */
 function formErrors(tab: MasterDataTab, form: MasterDataPayload, row: MasterDataRow | undefined): string[] {
   const errors: string[] = [];
-  const f = form as unknown as Record<string, unknown>;
-  const pair = EITHER_OR[tab];
-  for (const [key, value] of Object.entries(f)) {
-    if (OPTIONAL[tab].includes(key) || pair?.includes(key)) continue;
-    if (blank(value)) errors.push(`${headerOf(tab, key)} is required.`);
+  const values = form as unknown as Record<string, unknown>;
+  const optional = [...OPTIONAL_FIELDS[tab], ...IMPORT_OPTIONAL_EXTRAS[tab]];
+  const groups = EITHER_OR_GROUPS[tab];
+  for (const [key, value] of Object.entries(values)) {
+    if (optional.includes(key) || groups.some((g) => g.includes(key))) continue;
+    if (isBlankValue(value)) errors.push(`${headingOf(tab, key)} is required.`);
   }
-  if (pair && pair.every((k) => blank(f[k]))) {
-    errors.push(`Fill in at least one of ${pair.map((k) => headerOf(tab, k)).join(" or ")}.`);
+  for (const group of groups) {
+    if (group.every((k) => isBlankValue(values[k]))) {
+      errors.push(`Fill in at least one of ${group.map((k) => headingOf(tab, k)).join(" or ")}.`);
+    }
   }
-  if (tab === "expenseTypes" || tab === "invoiceAccountMappings") {
+  // Only where the form checks it too, so an import accepts what the form does.
+  if (tab === "invoiceAccountMappings") {
     const bad = invalidEngagementCodes(form, row);
     if (bad.length > 0) {
       errors.push(
@@ -440,10 +456,7 @@ function formErrors(tab: MasterDataTab, form: MasterDataPayload, row: MasterData
   return errors;
 }
 
-/**
- * Payload fields that are filled in from another column rather than read
- * from their own, so a change to them is reported under that column.
- */
+/** Payload fields filled in from another column, so a change to them is reported under that column. */
 const DERIVED_FROM: Record<string, string> = {
   internalId: "accountNumber",
   accountClassification: "accountNumber",
@@ -473,23 +486,23 @@ function labelOf(tab: MasterDataTab, form: MasterDataPayload): string {
 }
 
 /**
- * What would make a new row a second copy of a record already on file.
+ * The fields that would make a new row a second copy of a record on file.
  *
  * Only a warning: some of these tables do hold two rows with the same name on
  * purpose. It is there for the common slip — an export imported back with the
  * ID column deleted, which would otherwise add the whole table a second time.
  */
 function duplicateKey(tab: MasterDataTab, f: Record<string, unknown>): string | undefined {
-  const k = (...parts: unknown[]) => parts.map((p) => String(p ?? "").trim().toLowerCase()).join("|");
+  const keyOf = (...parts: unknown[]) => parts.map((p) => String(p ?? "").trim().toLowerCase()).join("|");
   switch (tab) {
     case "subsidiaries":
-      return k(f.code);
+      return keyOf(f.code);
     case "departments":
-      return k(f.employeeDepartment);
+      return keyOf(f.employeeDepartment);
     case "expenseTypes":
-      return k(f.expenseCategoryId, f.expenseType);
+      return keyOf(f.expenseCategoryId, f.expenseType);
     case "creditCards":
-      return k(f.ccProviderCode, f.ccNumber);
+      return keyOf(f.ccProviderCode, f.ccNumber);
     case "invoiceAccountMappings":
       return undefined;
   }
@@ -497,8 +510,8 @@ function duplicateKey(tab: MasterDataTab, f: Record<string, unknown>): string | 
 
 // ---- The whole file ---------------------------------------------------------------
 
-/** A header or other cell as plain text; an error cell reads as blank here. */
-const textOf = (c: unknown) => (typeof c === "string" ? c.trim() : "");
+/** A cell as trimmed text; an error cell reads as blank here. */
+const cellAsText = (c: unknown) => (typeof c === "string" ? c.trim() : "");
 
 /**
  * Which column of the file each payload field is read from.
@@ -506,50 +519,58 @@ const textOf = (c: unknown) => (typeof c === "string" ? c.trim() : "");
  * Every heading has to be one of this table's own. A heading from another
  * table — an Expense Types export opened on the mappings tab, say — would
  * otherwise drop out quietly while ID and GL Code still matched, and the
- * import would rewrite unrelated records. A misspelt heading would turn that
- * column's edits into "unchanged" the same way.
+ * import would rewrite unrelated records.
  */
-function mapColumns(tab: MasterDataTab, header: SheetRow): Map<string, number> {
-  const known = new Map(columnsFor(tab).map((c) => [headerKey(c.header), c]));
-  const at = new Map<string, number>();
+function columnIndexByField(tab: MasterDataTab, header: SheetRow): Map<string, number> {
+  const known = new Map(columnsFor(tab).map((c) => [headingKey(c.header), c]));
+  const indexByField = new Map<string, number>();
   const unknown: string[] = [];
   header.cells.forEach((h, i) => {
-    const name = textOf(h);
+    const name = cellAsText(h);
     if (!name) return;
-    const col = known.get(headerKey(name));
+    const col = known.get(headingKey(name));
     if (!col) unknown.push(name);
     else if (col.field) {
-      if (at.has(col.field)) throw new MasterDataFileError(`The column "${col.header}" appears twice.`);
-      at.set(col.field, i);
+      if (indexByField.has(col.field)) throw new MasterDataFileError(`The column "${col.header}" appears twice.`);
+      indexByField.set(col.field, i);
     }
   });
-  const expected = importTemplate(tab).headers.join(", ");
+  const expected = importHeadings(tab).join(", ");
   if (unknown.length > 0) {
     throw new MasterDataFileError(
       `These columns are not part of ${MASTER_DATA_LABELS[tab]}: ${unknown.slice(0, 6).join(", ")}. ` +
         `Check the file is an export of this table, or fix the headings. This table's columns are: ${expected}.`,
     );
   }
-  if ([...at.keys()].every((f) => f === "id")) {
+  if ([...indexByField.keys()].every((f) => f === "id")) {
     throw new MasterDataFileError(`The first row should be the headers: ${expected}.`);
   }
-  return at;
+  return indexByField;
 }
+
+/** Why a row with the wrong number of values is refused. */
+const WIDTH_MISMATCH_ERROR = {
+  short:
+    "This row has fewer values than the header row. " +
+    "A comma is missing, so its values may be in the wrong columns.",
+  long:
+    "This row has more values than the header row. A value with a comma in it needs quotes, " +
+    'like "Travel, meals".',
+} as const;
 
 /**
  * Every row of the file, turned into what importing it would do.
  *
- * Nothing is sent here. The plan is shown first, and only the rows it marks
- * as a create or an update are written once the reader confirms. Actions come
- * back in file order, which is the order they are written in.
+ * Nothing is sent here. Actions come back in file order, which is the order
+ * they are written in.
  *
  * @throws MasterDataFileError when the file as a whole cannot be imported.
  */
 export function planImport(tab: MasterDataTab, rows: SheetRow[], lookups: ImportLookups): ImportPlan {
-  const populated = rows.filter((r) => r.cells.some((c) => c instanceof SheetCellError || textOf(c) !== ""));
+  const populated = rows.filter((r) => r.cells.some((c) => c instanceof SheetCellError || cellAsText(c) !== ""));
   if (populated.length === 0) throw new MasterDataFileError("The file has no data.");
   const [header, ...body] = populated;
-  const at = mapColumns(tab, header);
+  const indexByField = columnIndexByField(tab, header);
   if (body.length === 0) throw new MasterDataFileError("The file has headers but no rows.");
   if (body.length > MAX_IMPORT_ROWS) {
     throw new MasterDataFileError(
@@ -570,26 +591,19 @@ export function planImport(tab: MasterDataTab, rows: SheetRow[], lookups: Import
   // A column missing from the file is fine on an update, which keeps the
   // record's own value. A create starts from a blank form instead, so the
   // same missing column surfaces as "… is required" on that row.
-  const actions = body.map(({ cells, line, short }): ImportAction => {
-    if (short) {
-      return {
-        kind: "invalid",
-        line,
-        label: `Row ${line}`,
-        errors: [
-          "This row has fewer values than the header row. " +
-            "A comma is missing, so its values may be in the wrong columns.",
-        ],
-      };
+  const actions = body.map(({ cells, line, widthMismatch }): ImportAction => {
+    if (widthMismatch) {
+      return { kind: "invalid", line, label: `Row ${line}`, errors: [WIDTH_MISMATCH_ERROR[widthMismatch]] };
     }
     const errors: string[] = [];
+    /** The trimmed text in a field's column, or undefined when the file has no such column. */
     const cell = (field: string): string | undefined => {
-      const i = at.get(field);
+      const i = indexByField.get(field);
       if (i === undefined) return undefined;
       const c = cells[i];
       if (c instanceof SheetCellError) {
         errors.push(
-          `${headerOf(tab, field)} holds the spreadsheet error ${c.code} in cell ${columnLetter(i)}${line}. ` +
+          `${headingOf(tab, field)} holds the spreadsheet error ${c.code} in cell ${columnLetter(i)}${line}. ` +
             "Fix the cell, or clear it to clear the field.",
         );
         return undefined;
@@ -600,7 +614,7 @@ export function planImport(tab: MasterDataTab, rows: SheetRow[], lookups: Import
     const rawId = cell("id") ?? "";
     let row: MasterDataRow | undefined;
     if (rawId !== "") {
-      const id = positiveInteger(rawId);
+      const id = parsePositiveInteger(rawId);
       row = id === undefined ? undefined : byId.get(id);
       if (id === undefined || !row) {
         return {
@@ -637,7 +651,7 @@ export function planImport(tab: MasterDataTab, rows: SheetRow[], lookups: Import
         label,
         id: row.id,
         patch,
-        fields: [...new Set(fields.map((f) => headerOf(tab, DERIVED_FROM[f] ?? f)))],
+        fields: [...new Set(fields.map((f) => headingOf(tab, DERIVED_FROM[f] ?? f)))],
       };
     }
 

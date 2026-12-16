@@ -58,18 +58,31 @@ export function useInvalidateTab(tab: MasterDataTab) {
     ]);
 }
 
+/** POST /{collection} — creates one record on the given tab. */
+export async function createMasterDataRecord(
+  tab: MasterDataTab,
+  token: string,
+  payload: MasterDataPayload,
+): Promise<void> {
+  await authedPost(financeMasterDataServiceUrls.collection(MASTER_DATA_ENDPOINTS[tab]), token, payload);
+}
+
+/** PATCH /{collection}/{id} — writes the given fields of one record. */
+export async function updateMasterDataRecord(
+  tab: MasterDataTab,
+  token: string,
+  id: number,
+  patch: Partial<MasterDataPayload>,
+): Promise<void> {
+  await authedPatch(financeMasterDataServiceUrls.item(MASTER_DATA_ENDPOINTS[tab], id), token, patch);
+}
+
 /** POST /{collection} — creates a new record on the given tab. */
 export function useCreateMasterData(tab: MasterDataTab) {
   const getAccessToken = useAccessToken();
   const invalidate = useInvalidateTab(tab);
   return useMutation<void, Error, MasterDataPayload>({
-    mutationFn: async (payload) => {
-      await authedPost(
-        financeMasterDataServiceUrls.collection(MASTER_DATA_ENDPOINTS[tab]),
-        await getAccessToken(),
-        payload,
-      );
-    },
+    mutationFn: async (payload) => createMasterDataRecord(tab, await getAccessToken(), payload),
     onSuccess: () => invalidate(),
   });
 }
@@ -83,13 +96,7 @@ export function useUpdateMasterData(tab: MasterDataTab) {
   const getAccessToken = useAccessToken();
   const invalidate = useInvalidateTab(tab);
   return useMutation<void, Error, { id: number; patch: Partial<MasterDataPayload> }>({
-    mutationFn: async ({ id, patch }) => {
-      await authedPatch(
-        financeMasterDataServiceUrls.item(MASTER_DATA_ENDPOINTS[tab], id),
-        await getAccessToken(),
-        patch,
-      );
-    },
+    mutationFn: async ({ id, patch }) => updateMasterDataRecord(tab, await getAccessToken(), id, patch),
     onSuccess: () => invalidate(),
   });
 }

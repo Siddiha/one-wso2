@@ -49,6 +49,7 @@ export default function DepartmentsPage() {
       onRetry={() => void query.refetch()}
       glCodes={glCodes.data}
       failedLookups={glCodes.isError ? [LOOKUP_NAMES.glCodes] : []}
+      onRetryLookups={() => void glCodes.refetch()}
     />
   );
 }

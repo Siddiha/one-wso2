@@ -56,7 +56,7 @@ const runImport = vi.fn();
 // planning it feeds stays real.
 vi.mock("./masterDataTransferFile", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./masterDataTransferFile")>()),
-  readTransferFile: async () => grid.map((cells, i) => ({ line: i + 1, cells })),
+  readCsvFile: async () => grid.map((cells, i) => ({ line: i + 1, cells })),
 }));
 vi.mock("./useMasterData", () => ({
   useCountries: () => ({ data: undefined, isError: false }),
@@ -89,7 +89,7 @@ function show() {
 
 async function upload() {
   const input = screen.getByLabelText("Choose File") as HTMLInputElement;
-  await userEvent.upload(input, new File(["x"], "types.xlsx"));
+  await userEvent.upload(input, new File(["x"], "types.csv"));
 }
 
 describe("MasterDataImportDialog", () => {
@@ -156,19 +156,24 @@ describe("MasterDataImportDialog", () => {
     expect(await screen.findByText(/Row 3 \(Figma\) was still waiting for the server/)).toBeInTheDocument();
   });
 
-  it("says a lookup failed instead of waiting for it", () => {
+  it("says a lookup failed instead of waiting for it, and Retry asks the page to load it again", async () => {
+    const onRetryLookups = vi.fn();
     render(
       <NotificationsProvider>
         <MasterDataImportDialog
           tab="expenseTypes"
           lookups={{}}
           failedLookups={["expense categories and GL codes"]}
+          onRetryLookups={onRetryLookups}
           onClose={vi.fn()}
         />
       </NotificationsProvider>,
     );
     expect(screen.getByText(/Could not load expense categories and GL codes/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Choose File" })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetryLookups).toHaveBeenCalledTimes(1);
   });
 
   it("waits for the option lists a file is checked against", () => {

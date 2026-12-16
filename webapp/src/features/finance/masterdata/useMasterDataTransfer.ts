@@ -15,12 +15,18 @@
 // under the License.
 
 import { useCallback } from "react";
-import { authedGet, authedPatch, authedPost, HttpError } from "@api/http";
+import { serverMessage } from "@api/errors";
+import { authedGet, authedPost } from "@api/http";
 import { useAccessToken } from "@hooks/useAccessToken";
 import { financeMasterDataServiceUrls } from "@config/apiConfig";
 import type { ImportAction } from "./masterDataImportPlan";
 import { MASTER_DATA_SNACK } from "./masterDataUiText";
-import { describeUpdateError, useInvalidateTab } from "./useMasterDataMutations";
+import {
+  createMasterDataRecord,
+  describeUpdateError,
+  updateMasterDataRecord,
+  useInvalidateTab,
+} from "./useMasterDataMutations";
 import {
   MASTER_DATA_ENDPOINTS,
   type ExpenseType,
@@ -32,7 +38,10 @@ import {
 } from "./masterDataTypes";
 
 /** The largest page `invoice-account-mappings/search` will return. */
-const MAPPING_EXPORT_PAGE = 500;
+const MAPPING_PAGE_LIMIT = 500;
+
+/** The longest server message shown against a refused row; longer ones fall back to our own. */
+const MAX_SERVER_MESSAGE_CHARS = 200;
 
 /**
  * Every invoice account mapping a filter matches, across all its pages.
@@ -40,9 +49,7 @@ const MAPPING_EXPORT_PAGE = 500;
  * The screen only ever holds one page, so an export or an import that read
  * the rows on screen would quietly miss the rest of the table.
  *
- * @throws Error when a page goes missing before the reported total is read.
- *   A partial table returned as a whole one would drop rows from an export
- *   and make an import report real IDs as "no such record".
+ * @throws Error when a page comes back short before the reported total is read.
  */
 export async function fetchAllInvoiceAccountMappings(
   token: string,
@@ -54,13 +61,13 @@ export async function fetchAllInvoiceAccountMappings(
     const page = await authedPost<InvoiceAccountMappingPage>(
       financeMasterDataServiceUrls.searchInvoiceAccountMappings,
       token,
-      { ...filter, limit: MAPPING_EXPORT_PAGE, offset: rows.length },
+      { ...filter, limit: MAPPING_PAGE_LIMIT, offset: rows.length },
     );
     total ??= page?.totalCount ?? 0;
-    const got = page?.mappings ?? [];
-    rows.push(...got);
+    const pageRows = page?.mappings ?? [];
+    rows.push(...pageRows);
     if (rows.length >= total) return rows;
-    if (!page || got.length < MAPPING_EXPORT_PAGE) {
+    if (!page || pageRows.length < MAPPING_PAGE_LIMIT) {
       throw new Error(`Read ${rows.length} of ${total} invoice account mappings before a page came back short.`);
     }
   }
@@ -72,11 +79,9 @@ async function fetchAllExpenseTypes(token: string): Promise<ExpenseType[]> {
 }
 
 /**
- * Every record on a tab, read fresh — what an import compares its rows with.
- *
- * Fresh rather than taken from the screen: the expense types on screen may be
- * filtered and the mappings are one page, and an ID that is not in the
- * comparison set reads as "no such record".
+ * A function that reads every record on a tab fresh, for an import to compare
+ * its rows with — the expense types on screen may be filtered and the
+ * mappings are one page.
  */
 export function useFetchWholeTable(tab: MasterDataTab) {
   const getAccessToken = useAccessToken();
@@ -93,29 +98,23 @@ export function useFetchWholeTable(tab: MasterDataTab) {
   }, [getAccessToken, tab]);
 }
 
-/** The reason the backend gave, when it gave a short readable one. */
-function backendReason(error: unknown): string | undefined {
-  if (!(error instanceof HttpError) || !error.responseBody) return undefined;
-  try {
-    const body = JSON.parse(error.responseBody) as { message?: unknown };
-    if (typeof body.message === "string" && body.message.length <= 200) return body.message;
-  } catch {
-    // Not JSON — an HTML error page or a stack trace, neither worth showing.
-  }
-  return undefined;
-}
-
 /** One row that the backend refused, and why. */
 export interface ImportFailure {
+  /** The row's line number in the file. */
   line: number;
+  /** What a person calls the record. */
   label: string;
+  /** Why it was refused. */
   message: string;
 }
 
 /** What came of running an import. */
 export interface ImportOutcome {
+  /** Records added. */
   created: number;
+  /** Records updated. */
   updated: number;
+  /** Rows the backend refused. */
   failures: ImportFailure[];
   /**
    * The row whose write was still waiting for an answer when the run was
@@ -127,6 +126,9 @@ export interface ImportOutcome {
   notRun: number;
 }
 
+/** The two kinds of action an import writes. */
+type WriteAction = Extract<ImportAction, { kind: "create" | "update" }>;
+
 /** Settles when `signal` aborts; never, while it does not. */
 function whenAborted(signal: AbortSignal): Promise<"stopped"> {
   return new Promise((resolve) => {
@@ -135,19 +137,25 @@ function whenAborted(signal: AbortSignal): Promise<"stopped"> {
   });
 }
 
+/** Why a write failed, in the server's words when it gave short ones. */
+function failureMessage(action: WriteAction, error: unknown): string {
+  const fromServer = serverMessage(error);
+  if (fromServer && fromServer.length <= MAX_SERVER_MESSAGE_CHARS) return fromServer;
+  return action.kind === "update" ? describeUpdateError(error, action.patch) : MASTER_DATA_SNACK.error.adding;
+}
+
 /**
- * Writes the planned creates and updates, one request at a time.
+ * A function that writes the planned creates and updates, one request at a
+ * time, in file order.
  *
- * In file order and one at a time rather than in parallel: the backend audits
- * each write, and a run of a few hundred rows should read in that trail in
- * the order the sheet listed them. A refusal is recorded and the run carries
- * on, so one bad row does not strand the ones after it.
+ * One at a time so the backend's audit trail reads in the order the sheet
+ * listed them. A refusal is recorded and the run carries on.
  *
  * `signal` stops the run. A write still in flight is not awaited — the server
  * may hold it open indefinitely — and is not retried, since it may already
- * have been saved; it is reported as unconfirmed instead. The caches are
- * dropped once at the end without waiting for the reload, so the outcome is
- * never held up by a slow list request.
+ * have been saved; it is reported as unconfirmed, and the caches are dropped
+ * again if it later succeeds. The caches are dropped without waiting for the
+ * reload, so the outcome is never held up by a slow list request.
  */
 export function useRunImport(tab: MasterDataTab) {
   const getAccessToken = useAccessToken();
@@ -157,28 +165,14 @@ export function useRunImport(tab: MasterDataTab) {
       actions: ImportAction[],
       { onProgress, signal }: { onProgress: (done: number, total: number) => void; signal: AbortSignal },
     ): Promise<ImportOutcome> => {
-      const writes = actions.filter(
-        (a): a is Extract<ImportAction, { kind: "create" | "update" }> =>
-          a.kind === "create" || a.kind === "update",
-      );
+      const writes = actions.filter((a): a is WriteAction => a.kind === "create" || a.kind === "update");
       const outcome: ImportOutcome = { created: 0, updated: 0, failures: [], notRun: 0 };
       const stopped = whenAborted(signal);
-      const write = async (action: (typeof writes)[number]) => {
-        // Fetched per request: a long run can outlive one access token.
+      /** Sends one row's request, with a token fetched per row: a long run can outlive one. */
+      const write = async (action: WriteAction) => {
         const token = await getAccessToken();
-        if (action.kind === "create") {
-          await authedPost(
-            financeMasterDataServiceUrls.collection(MASTER_DATA_ENDPOINTS[tab]),
-            token,
-            action.payload,
-          );
-        } else {
-          await authedPatch(
-            financeMasterDataServiceUrls.item(MASTER_DATA_ENDPOINTS[tab], action.id),
-            token,
-            action.patch,
-          );
-        }
+        if (action.kind === "create") await createMasterDataRecord(tab, token, action.payload);
+        else await updateMasterDataRecord(tab, token, action.id, action.patch);
       };
 
       for (let i = 0; i < writes.length; i++) {
@@ -188,23 +182,24 @@ export function useRunImport(tab: MasterDataTab) {
           break;
         }
         onProgress(i, writes.length);
+        const pending = write(action);
         try {
-          const result = await Promise.race([write(action).then(() => "saved" as const), stopped]);
+          const result = await Promise.race([pending.then(() => "saved" as const), stopped]);
           if (result === "stopped") {
             outcome.unconfirmed = { line: action.line, label: action.label };
             outcome.notRun = writes.length - i - 1;
+            // If the server does save it after all, show it.
+            pending.then(() => void invalidate()).catch(() => {});
             break;
           }
           if (action.kind === "create") outcome.created++;
           else outcome.updated++;
         } catch (error) {
-          const generic =
-            action.kind === "update" ? describeUpdateError(error, action.patch) : MASTER_DATA_SNACK.error.adding;
-          outcome.failures.push({ line: action.line, label: action.label, message: backendReason(error) ?? generic });
+          outcome.failures.push({ line: action.line, label: action.label, message: failureMessage(action, error) });
         }
       }
       onProgress(writes.length - outcome.notRun, writes.length);
-      if (outcome.created + outcome.updated > 0 || outcome.unconfirmed) void invalidate();
+      if (outcome.created + outcome.updated > 0) void invalidate();
       return outcome;
     },
     [getAccessToken, invalidate, tab],

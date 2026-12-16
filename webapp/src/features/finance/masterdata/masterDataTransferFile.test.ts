@@ -18,17 +18,15 @@
 // (jsdom's File and Blob have no text() or arrayBuffer(); Node's do.)
 
 import { describe, expect, it } from "vitest";
-import ExcelJS from "exceljs";
 import Papa from "papaparse";
-import { importTemplate, toTransferSheet } from "./masterDataTransferColumns";
+import { importHeadings, toTransferSheet } from "./masterDataTransferColumns";
 import {
   MasterDataFileError,
   SheetCellError,
-  cellText,
+  csvFileName,
   escapeCsvText,
-  readTransferFile,
+  readCsvFile,
   toCsv,
-  toXlsx,
   unescapeCsvText,
 } from "./masterDataTransferFile";
 import type { ExpenseType } from "./masterDataTypes";
@@ -52,12 +50,8 @@ const lucid: ExpenseType = {
   status: "Active",
 };
 
-/** An .xlsx file built cell by cell, for shapes an export never writes. */
-async function workbookFile(build: (ws: ExcelJS.Worksheet) => void): Promise<File> {
-  const wb = new ExcelJS.Workbook();
-  build(wb.addWorksheet("Sheet1"));
-  return new File([await wb.xlsx.writeBuffer()], "sheet.xlsx");
-}
+/** A CSV upload with the given text. */
+const csvFile = (text: string, name = "types.csv") => new File([text], name);
 
 describe("columns", () => {
   it("writes the fields the grid keeps in tooltips, and lists as one cell", () => {
@@ -69,16 +63,14 @@ describe("columns", () => {
     expect(sheet.rows[0][sheet.headers.indexOf("Status")]).toBe("active");
   });
 
-  it("leaves the derived columns out of the template", () => {
-    const { headers, rows } = importTemplate("expenseTypes");
-    expect(headers).toContain("ID");
-    expect(headers).toContain("GL Code");
-    expect(headers).not.toContain("GL Account Name");
-    expect(rows).toEqual([]);
+  it("lists only the columns an import reads", () => {
+    const headings = importHeadings("expenseTypes");
+    expect(headings).toContain("GL Code");
+    expect(headings).not.toContain("GL Account Name");
   });
 });
 
-describe("CSV", () => {
+describe("writing", () => {
   it.each(["=SUM(1)", "+1", "-1", "@cmd", "\tx", "'=notes", "'quoted", "plain"])(
     "escapes %j so a spreadsheet will not run it, and reads it back unchanged",
     (value) => {
@@ -88,81 +80,52 @@ describe("CSV", () => {
     },
   );
 
-  it("quotes cells and starts with a BOM", () => {
+  it("quotes fields and starts with a BOM", () => {
     const csv = toCsv({ headers: ["A", "B"], rows: [["=SUM(1)", 'say "hi", twice']] });
     expect(csv.startsWith(BOM)).toBe(true);
     const parsed = Papa.parse<string[]>(csv.slice(1), { skipEmptyLines: true }).data;
     expect(parsed[1]).toEqual(["'=SUM(1)", 'say "hi", twice']);
   });
 
+  it("names the file with the local date", () => {
+    expect(csvFileName("expenseTypes", new Date(2026, 11, 16, 23, 30))).toBe(
+      "master-data-expense-types-2026-12-16.csv",
+    );
+  });
+});
+
+describe("reading", () => {
   it("reads its own export back as written, apostrophes included", async () => {
     const sheet = { headers: ["ID", "Expense Type Description"], rows: [["7", "'=notes"], ["8", "=cmd"]] };
-    const rows = await readTransferFile(new File([toCsv(sheet)], "types.csv"));
+    const rows = await readCsvFile(csvFile(toCsv(sheet)));
     expect(rows.map((r) => r.cells)).toEqual([sheet.headers, ...sheet.rows]);
   });
 
-  it("flags a row with fewer values than the header, but not one ending in an empty value", async () => {
-    const csv = "ID,Status,Expense Type Description\n7,inactive\n8,inactive,\n\n9,active,x\n";
-    const rows = await readTransferFile(new File([csv], "types.csv"));
-    expect(rows.map((r) => [r.line, Boolean(r.short)])).toEqual([
-      [1, false],
-      [2, true],
-      [3, false],
-      [5, false],
+  it("flags rows with fewer or more values than the header, keeping quoted commas whole", async () => {
+    const csv = 'ID,Comment\n3,"Travel, meals"\n4,Travel, meals\n5\n6,\n\n7,ok\n';
+    const rows = await readCsvFile(csvFile(csv));
+    expect(rows.map((r) => [r.line, r.widthMismatch])).toEqual([
+      [1, undefined],
+      [2, undefined],
+      [3, "long"],
+      [4, "short"],
+      [5, undefined],
+      [7, undefined],
     ]);
+    expect(rows[1].cells).toEqual(["3", "Travel, meals"]);
+  });
+
+  it("reads a spreadsheet error code as an error, not as text", async () => {
+    const rows = await readCsvFile(csvFile("ID,Expense Type Description\n7,#N/A\n8,\n"));
+    expect(rows[1].cells[1]).toEqual(new SheetCellError("#N/A"));
+    expect(rows[2].cells[1]).toBe("");
   });
 
   it("refuses an unclosed quote", async () => {
-    await expect(readTransferFile(new File(['a,"b\n1,2'], "bad.csv"))).rejects.toThrow(/never closes/);
-  });
-});
-
-describe("xlsx", () => {
-  it("writes text cells that read back as the same text", async () => {
-    const blob = await toXlsx(toTransferSheet("expenseTypes", [lucid]), "Expense Types");
-    const rows = await readTransferFile(new File([await blob.arrayBuffer()], "types.xlsx"));
-    expect(rows[1].cells[0]).toBe("7");
-    expect(rows[1].cells[2]).toBe("62001-004");
+    await expect(readCsvFile(csvFile('a,"b\n1,2'))).rejects.toThrow(/never closes/);
   });
 
-  it("keeps an apostrophe a person typed, since xlsx text needs no escaping", async () => {
-    const blob = await toXlsx({ headers: ["ID", "Expense Type Description"], rows: [["7", "'=notes"]] }, "x");
-    const rows = await readTransferFile(new File([await blob.arrayBuffer()], "types.xlsx"));
-    expect(rows[1].cells[1]).toBe("'=notes");
-  });
-
-  it("reads only populated rows, each with its own row number", async () => {
-    const file = await workbookFile((ws) => {
-      ws.getCell("A1").value = "ID";
-      ws.getCell("A5").value = "7";
-      ws.getCell("A90000").value = "8";
-    });
-    const rows = await readTransferFile(file);
-    expect(rows.map((r) => r.line)).toEqual([1, 5, 90000]);
-  });
-
-  it("keeps an error cell, alone or as a formula result, apart from a blank one", async () => {
-    const file = await workbookFile((ws) => {
-      ws.getCell("A1").value = { error: "#N/A" } as ExcelJS.CellErrorValue;
-      ws.getCell("B1").value = { formula: "VLOOKUP(1,C:C,1)", result: { error: "#REF!" } } as ExcelJS.CellFormulaValue;
-      ws.getCell("C1").value = "";
-    });
-    const [row] = await readTransferFile(file);
-    expect(row.cells[0]).toEqual(new SheetCellError("#N/A"));
-    expect(row.cells[1]).toEqual(new SheetCellError("#REF!"));
-  });
-
-  it("reads hyperlink, rich-text and formula cells as their text", () => {
-    expect(cellText({ text: "a@example.com", hyperlink: "mailto:a@example.com" })).toBe("a@example.com");
-    expect(cellText({ richText: [{ text: "Light" }, { text: "house" }] })).toBe("Lighthouse");
-    expect(cellText({ formula: "A1", result: 42 })).toBe("42");
-    expect(cellText(null)).toBe("");
-  });
-});
-
-describe("checks before reading", () => {
-  it("refuses a file it cannot read", async () => {
-    await expect(readTransferFile(new File(["x"], "old.xls"))).rejects.toThrow(/\.xlsx/);
-    await expect(readTransferFile(new File(["x"], "notes.pdf"))).rejects.toThrow(MasterDataFileError);
+  it("refuses a file that is not a CSV before reading it", async () => {
+    await expect(readCsvFile(csvFile("x", "types.xlsx"))).rejects.toThrow(MasterDataFileError);
   });
 });

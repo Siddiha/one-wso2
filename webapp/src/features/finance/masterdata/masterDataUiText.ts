@@ -127,21 +127,18 @@ export const MASTER_DATA_SUBTITLES: Record<MasterDataTab, string> = {
  */
 export const MASTER_DATA_TRANSFER_COPY = {
   exportButton: "Export",
-  exportView: "Export View",
   importButton: "Import",
-  exportXlsx: "Export as Excel (.xlsx)",
-  exportCsv: "Export as CSV",
-  template: "Download import template",
   exportFailed: "Error exporting data. Please try again. If the issue persists, contact Internal Apps Team",
   title: (label: string) => `Import ${label}`,
   intro:
-    "Upload an .xlsx or .csv file laid out like the export. Rows with an ID update that record; " +
+    "Upload a .csv file laid out like the export. Rows with an ID update that record; " +
     "rows without one are added as new. A column left out of the file is left as it is.",
   choose: "Choose File",
   reading: "Reading the file…",
   waiting: (what: string) => `Waiting for ${what} to load…`,
   lookupsFailed: (what: string) =>
-    `Could not load ${what}, so the file cannot be checked. Close this and try again.`,
+    `Could not load ${what}, so the file cannot be checked.`,
+  retry: "Retry",
   loadFailed: "Error retrieving the current records. Please try again.",
   allUnchanged: "Every row already matches what is on file. There is nothing to import.",
   noWrites: "No row can be imported. Fix the rows listed and upload the file again.",

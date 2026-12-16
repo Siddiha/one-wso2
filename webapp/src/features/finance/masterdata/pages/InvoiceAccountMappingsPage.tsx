@@ -216,6 +216,10 @@ export default function InvoiceAccountMappingsPage() {
         ...(glCodes.isError ? [LOOKUP_NAMES.glCodes] : []),
         ...(costTypes.isError ? [LOOKUP_NAMES.costTypes] : []),
       ]}
+      onRetryLookups={() => {
+        if (glCodes.isError) void glCodes.refetch();
+        if (costTypes.isError) void costTypes.refetch();
+      }}
       toolbar={
         <>
           {/* Above the table rather than inside the grid's own toolbar, and

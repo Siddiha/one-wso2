@@ -15,39 +15,18 @@
 // under the License.
 
 import { useState } from "react";
-import {
-  Button,
-  CircularProgress,
-  ListItemIcon,
-  ListItemText,
-  Menu,
-  MenuItem,
-} from "@wso2/oxygen-ui";
-import {
-  ChevronDownIcon,
-  DownloadIcon,
-  FileSpreadsheetIcon,
-  FileTextIcon,
-  UploadIcon,
-} from "@wso2/oxygen-ui-icons-react";
+import { Button, CircularProgress } from "@wso2/oxygen-ui";
+import { DownloadIcon, UploadIcon } from "@wso2/oxygen-ui-icons-react";
 import { useNotifications } from "@context/notifications/NotificationsContext";
+import { saveBlob } from "@utils/saveFile";
 import MasterDataImportDialog from "./MasterDataImportDialog";
-import type { ImportLookups } from "./masterDataImportPlan";
-import { importTemplate, toTransferSheet } from "./masterDataTransferColumns";
-import { saveFile, toCsv, toXlsx, transferFileName } from "./masterDataTransferFile";
+import type { ImportLookups, LookupName } from "./masterDataImportPlan";
+import { toTransferSheet } from "./masterDataTransferColumns";
+import { csvFileName, toCsv } from "./masterDataTransferFile";
 import { MASTER_DATA_TRANSFER_COPY as COPY } from "./masterDataUiText";
-import { MASTER_DATA_LABELS, type MasterDataRow, type MasterDataTab } from "./masterDataTypes";
+import type { MasterDataRow, MasterDataTab } from "./masterDataTypes";
 
-type ExportKind = "xlsx" | "csv" | "template";
-
-/**
- * Export and Import, beside "Add New …".
- *
- * Export writes every field of every row the page holds — the GL code's
- * internal ID and account name, a type's description — including those the
- * grid shows only in tooltips. Import takes that same file back. The grid's
- * own Export View is the one for "just the rows I filtered to".
- */
+/** Export and Import, beside "Add New …": the records as a CSV, and that CSV back. */
 export default function MasterDataTransferButtons({
   tab,
   rows,
@@ -56,43 +35,35 @@ export default function MasterDataTransferButtons({
   exportRows,
   lookups,
   failedLookups,
+  onRetryLookups,
 }: {
+  /** The table being exported or imported into. */
   tab: MasterDataTab;
-  /** What the table holds — exported as is unless `exportRows` is given. */
+  /** The records the page holds — exported as they are unless `exportRows` is given. */
   rows: MasterDataRow[];
   /** While the rows are loading or failed to. */
   disabled?: boolean;
   /** Export alone, while the page cannot yet say which rows it would export. */
   exportDisabled?: boolean;
-  /**
-   * Where the table holds only a page, the rows to export instead: every page
-   * the current filter matches.
-   */
+  /** Where the page holds only a page of rows, every row its current filter matches. */
   exportRows?: () => Promise<MasterDataRow[]>;
+  /** The option lists the page already holds, for the import to resolve names against. */
   lookups: Omit<ImportLookups, "existing" | "countries">;
-  /** Lookups the page failed to load, so the import can say so instead of waiting. */
-  failedLookups?: string[];
+  /** Option lists the page failed to load. */
+  failedLookups?: LookupName[];
+  /** Asks the page to load the failed option lists again. */
+  onRetryLookups?: () => void;
 }) {
-  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
   const { showError } = useNotifications();
 
-  const handleExport = async (kind: ExportKind) => {
-    setMenuAnchor(null);
+  /** Saves the rows as a CSV, or says why it could not. */
+  const handleExport = async () => {
     setExporting(true);
     try {
-      const label = MASTER_DATA_LABELS[tab];
-      if (kind === "template") {
-        saveFile(await toXlsx(importTemplate(tab), label), transferFileName(tab, "xlsx", "-template"));
-        return;
-      }
       const sheet = toTransferSheet(tab, exportRows ? await exportRows() : rows);
-      if (kind === "csv") {
-        saveFile(new Blob([toCsv(sheet)], { type: "text/csv;charset=utf-8" }), transferFileName(tab, "csv"));
-      } else {
-        saveFile(await toXlsx(sheet, label), transferFileName(tab, "xlsx"));
-      }
+      saveBlob(new Blob([toCsv(sheet)], { type: "text/csv;charset=utf-8" }), csvFileName(tab));
     } catch {
       showError(COPY.exportFailed);
     } finally {
@@ -105,34 +76,11 @@ export default function MasterDataTransferButtons({
       <Button
         variant="outlined"
         startIcon={exporting ? <CircularProgress size={16} color="inherit" /> : <DownloadIcon size={16} />}
-        endIcon={<ChevronDownIcon size={16} />}
         disabled={disabled || exportDisabled || exporting}
-        aria-haspopup="menu"
-        aria-expanded={menuAnchor ? "true" : undefined}
-        onClick={(e) => setMenuAnchor(e.currentTarget)}
+        onClick={() => void handleExport()}
       >
         {COPY.exportButton}
       </Button>
-      <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
-        <MenuItem onClick={() => void handleExport("xlsx")}>
-          <ListItemIcon>
-            <FileSpreadsheetIcon size={16} />
-          </ListItemIcon>
-          <ListItemText>{COPY.exportXlsx}</ListItemText>
-        </MenuItem>
-        <MenuItem onClick={() => void handleExport("csv")}>
-          <ListItemIcon>
-            <FileTextIcon size={16} />
-          </ListItemIcon>
-          <ListItemText>{COPY.exportCsv}</ListItemText>
-        </MenuItem>
-        <MenuItem onClick={() => void handleExport("template")}>
-          <ListItemIcon>
-            <DownloadIcon size={16} />
-          </ListItemIcon>
-          <ListItemText>{COPY.template}</ListItemText>
-        </MenuItem>
-      </Menu>
       <Button
         variant="outlined"
         startIcon={<UploadIcon size={16} />}
@@ -148,6 +96,7 @@ export default function MasterDataTransferButtons({
           tab={tab}
           lookups={lookups}
           failedLookups={failedLookups}
+          onRetryLookups={onRetryLookups}
           onClose={() => setImporting(false)}
         />
       )}
