@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   Alert,
   Box,
@@ -38,14 +38,14 @@ import {
 import { UploadIcon } from "@wso2/oxygen-ui-icons-react";
 import { useNotifications } from "@context/notifications/NotificationsContext";
 import {
-  MasterDataFileError,
+  LOOKUP_NAMES,
   missingLookups,
   planImport,
-  readTransferFile,
   type ImportAction,
   type ImportLookups,
   type ImportPlan,
-} from "./masterDataTransfer";
+} from "./masterDataImportPlan";
+import { MasterDataFileError, readTransferFile } from "./masterDataTransferFile";
 import { MASTER_DATA_TRANSFER_COPY as COPY } from "./masterDataUiText";
 import { useCountries } from "./useMasterData";
 import { useFetchWholeTable, useRunImport, type ImportOutcome } from "./useMasterDataTransfer";
@@ -55,7 +55,7 @@ type Step =
   | { name: "choose"; error?: string }
   | { name: "reading" }
   | { name: "review"; plan: ImportPlan; fileName: string }
-  | { name: "running"; plan: ImportPlan; done: number; total: number }
+  | { name: "running"; plan: ImportPlan; done: number; total: number; stopping?: boolean }
   | { name: "done"; outcome: ImportOutcome };
 
 /** Invalid rows first — they are what the reader has to act on — then the writes. */
@@ -96,15 +96,19 @@ function details(action: ImportAction): string[] {
 export default function MasterDataImportDialog({
   tab,
   lookups,
+  failedLookups = [],
   onClose,
 }: {
   tab: MasterDataTab;
   /** The option lists the page already holds. `existing` is read fresh here. */
   lookups: Omit<ImportLookups, "existing" | "countries">;
+  /** Lookups the page tried and failed to load, by their `LOOKUP_NAMES` name. */
+  failedLookups?: string[];
   onClose: () => void;
 }) {
   const [step, setStep] = useState<Step>({ name: "choose" });
   const inputRef = useRef<HTMLInputElement>(null);
+  const stopRef = useRef<AbortController | null>(null);
   const { showSuccess, showError } = useNotifications();
   // Only the subsidiary sheet carries a country to check.
   const countries = useCountries(tab === "subsidiaries");
@@ -113,20 +117,24 @@ export default function MasterDataImportDialog({
 
   const allLookups = { ...lookups, countries: countries.data };
   const missing = missingLookups(tab, allLookups);
+  // A failed lookup never arrives, so waiting on it would leave the dialog
+  // saying "Waiting…" for good. Said as a failure instead.
+  const failed = [...failedLookups, ...(countries.isError ? [LOOKUP_NAMES.countries] : [])].filter((name) =>
+    missing.includes(name),
+  );
   const busy = step.name === "reading" || step.name === "running";
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
     setStep({ name: "reading" });
     try {
-      const [grid, existing] = await Promise.all([
+      const [rows, existing] = await Promise.all([
         readTransferFile(file),
         fetchWholeTable().catch(() => {
           throw new MasterDataFileError(COPY.loadFailed);
         }),
       ]);
-      const plan = planImport(tab, grid, { ...allLookups, existing });
-      plan.actions.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.line - b.line);
+      const plan = planImport(tab, rows, { ...allLookups, existing });
       setStep({ name: "review", plan, fileName: file.name });
     } catch (error) {
       setStep({
@@ -138,14 +146,32 @@ export default function MasterDataImportDialog({
 
   const handleImport = async (plan: ImportPlan) => {
     const total = plan.counts.create + plan.counts.update;
+    const controller = new AbortController();
+    stopRef.current = controller;
     setStep({ name: "running", plan, done: 0, total });
-    const outcome = await runImport(plan.actions, (done, all) =>
-      setStep({ name: "running", plan, done, total: all }),
-    );
+    // `plan.actions` is in file order, which is the order the rows are written.
+    const outcome = await runImport(plan.actions, {
+      signal: controller.signal,
+      onProgress: (done, all) =>
+        setStep((prev) => ({
+          name: "running",
+          plan,
+          done,
+          total: all,
+          stopping: prev.name === "running" && prev.stopping,
+        })),
+    });
+    stopRef.current = null;
     const saved = outcome.created + outcome.updated;
-    if (outcome.failures.length === 0) showSuccess(COPY.done(outcome.created, outcome.updated));
-    else if (saved === 0) showError(COPY.doneWithFailures(outcome.failures.length));
+    const clean = outcome.failures.length === 0 && !outcome.unconfirmed && outcome.notRun === 0;
+    if (clean) showSuccess(COPY.done(outcome.created, outcome.updated));
+    else if (saved === 0 && outcome.failures.length > 0) showError(COPY.doneWithFailures(outcome.failures.length));
     setStep({ name: "done", outcome });
+  };
+
+  const handleStop = () => {
+    stopRef.current?.abort();
+    setStep((prev) => (prev.name === "running" ? { ...prev, stopping: true } : prev));
   };
 
   const pickAnother = () => {
@@ -183,8 +209,8 @@ export default function MasterDataImportDialog({
               {COPY.intro}
             </Typography>
             {step.name === "choose" && step.error && <Alert severity="error">{step.error}</Alert>}
-            {tab === "subsidiaries" && countries.isError ? (
-              <Alert severity="error">{COPY.lookupsFailed("countries")}</Alert>
+            {failed.length > 0 ? (
+              <Alert severity="error">{COPY.lookupsFailed(failed.join(" and "))}</Alert>
             ) : (
               missing.length > 0 && (
                 <Alert severity="info">{COPY.waiting(missing.join(" and "))}</Alert>
@@ -209,9 +235,19 @@ export default function MasterDataImportDialog({
 
         {step.name === "done" && (
           <Stack gap={2}>
-            <Alert severity={step.outcome.failures.length ? "warning" : "success"}>
+            <Alert
+              severity={
+                step.outcome.failures.length || step.outcome.unconfirmed || step.outcome.notRun ? "warning" : "success"
+              }
+            >
               {COPY.done(step.outcome.created, step.outcome.updated)}
             </Alert>
+            {step.outcome.unconfirmed && (
+              <Alert severity="warning">
+                {COPY.unconfirmed(step.outcome.unconfirmed.line, step.outcome.unconfirmed.label)}
+              </Alert>
+            )}
+            {step.outcome.notRun > 0 && <Alert severity="info">{COPY.notRun(step.outcome.notRun)}</Alert>}
             {step.outcome.failures.length > 0 && (
               <>
                 <Typography variant="body2">
@@ -237,9 +273,15 @@ export default function MasterDataImportDialog({
           </Button>
         ) : (
           <>
-            <Button color="inherit" onClick={onClose} disabled={busy}>
-              {COPY.cancel}
-            </Button>
+            {step.name === "running" ? (
+              <Button color="inherit" onClick={handleStop} disabled={step.stopping}>
+                {step.stopping ? COPY.stopping : COPY.stop}
+              </Button>
+            ) : (
+              <Button color="inherit" onClick={onClose} disabled={busy}>
+                {COPY.cancel}
+              </Button>
+            )}
             {step.name === "review" || step.name === "running" ? (
               <>
                 <Button variant="outlined" onClick={pickAnother} disabled={busy}>
@@ -283,7 +325,15 @@ function ReviewStep({
 }) {
   const { counts } = plan;
   const writes = counts.create + counts.update;
-  const listed = plan.actions.filter((a) => a.kind !== "unchanged");
+  // Sorted for reading only — a copy, so the plan's own file order, which is
+  // the order the rows are written in, is left alone.
+  const listed = useMemo(
+    () =>
+      plan.actions
+        .filter((a) => a.kind !== "unchanged")
+        .sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.line - b.line),
+    [plan.actions],
+  );
   return (
     <Stack gap={2}>
       {fileName && (

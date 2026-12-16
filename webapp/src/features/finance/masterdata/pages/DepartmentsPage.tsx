@@ -17,6 +17,7 @@
 import { useEffect } from "react";
 import { useNotifications } from "@context/notifications/NotificationsContext";
 import MasterDataScreen from "../MasterDataScreen";
+import { LOOKUP_NAMES } from "../masterDataImportPlan";
 import { MASTER_DATA_SNACK } from "../masterDataUiText";
 import { useGlCodes, useMasterDataList } from "../useMasterData";
 
@@ -47,6 +48,7 @@ export default function DepartmentsPage() {
       error={query.isError ? query.error : undefined}
       onRetry={() => void query.refetch()}
       glCodes={glCodes.data}
+      failedLookups={glCodes.isError ? [LOOKUP_NAMES.glCodes] : []}
     />
   );
 }

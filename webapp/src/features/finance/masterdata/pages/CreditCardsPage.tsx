@@ -17,6 +17,7 @@
 import { useEffect } from "react";
 import { useNotifications } from "@context/notifications/NotificationsContext";
 import MasterDataScreen from "../MasterDataScreen";
+import { LOOKUP_NAMES } from "../masterDataImportPlan";
 import { MASTER_DATA_SNACK } from "../masterDataUiText";
 import { useEmployeeEmails, useMasterDataList } from "../useMasterData";
 
@@ -45,6 +46,7 @@ export default function CreditCardsPage() {
       error={query.isError ? query.error : undefined}
       onRetry={() => void query.refetch()}
       employeeEmails={emails.data}
+      failedLookups={emails.isError ? [LOOKUP_NAMES.employeeEmails] : []}
     />
   );
 }

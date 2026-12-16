@@ -127,6 +127,7 @@ export const MASTER_DATA_SUBTITLES: Record<MasterDataTab, string> = {
  */
 export const MASTER_DATA_TRANSFER_COPY = {
   exportButton: "Export",
+  exportView: "Export View",
   importButton: "Import",
   exportXlsx: "Export as Excel (.xlsx)",
   exportCsv: "Export as CSV",
@@ -153,6 +154,12 @@ export const MASTER_DATA_TRANSFER_COPY = {
     `Import finished: ${created} added, ${updated} updated.`,
   doneWithFailures: (n: number) =>
     `${n} ${n === 1 ? "row was" : "rows were"} refused by the server and not saved:`,
+  stop: "Stop",
+  stopping: "Stopping…",
+  unconfirmed: (line: number, label: string) =>
+    `Row ${line} (${label}) was still waiting for the server when the import stopped. ` +
+    "It may or may not have been saved, so check that record before importing it again.",
+  notRun: (n: number) => `${n} ${n === 1 ? "row was" : "rows were"} not imported because the import was stopped.`,
   chooseAnother: "Choose Another File",
   cancel: "Cancel",
   close: "Close",

@@ -32,15 +32,9 @@ import {
 } from "@wso2/oxygen-ui-icons-react";
 import { useNotifications } from "@context/notifications/NotificationsContext";
 import MasterDataImportDialog from "./MasterDataImportDialog";
-import {
-  importTemplate,
-  saveFile,
-  toCsv,
-  toTransferSheet,
-  toXlsx,
-  transferFileName,
-  type ImportLookups,
-} from "./masterDataTransfer";
+import type { ImportLookups } from "./masterDataImportPlan";
+import { importTemplate, toTransferSheet } from "./masterDataTransferColumns";
+import { saveFile, toCsv, toXlsx, transferFileName } from "./masterDataTransferFile";
 import { MASTER_DATA_TRANSFER_COPY as COPY } from "./masterDataUiText";
 import { MASTER_DATA_LABELS, type MasterDataRow, type MasterDataTab } from "./masterDataTypes";
 
@@ -49,29 +43,35 @@ type ExportKind = "xlsx" | "csv" | "template";
 /**
  * Export and Import, beside "Add New …".
  *
- * Export writes every column of every row the table is showing — the GL
- * code's internal ID and account name, a type's description — which the
- * grid's own CSV export left out because they live in tooltips rather than
- * columns. Import takes that same file back.
+ * Export writes every field of every row the page holds — the GL code's
+ * internal ID and account name, a type's description — including those the
+ * grid shows only in tooltips. Import takes that same file back. The grid's
+ * own Export View is the one for "just the rows I filtered to".
  */
 export default function MasterDataTransferButtons({
   tab,
   rows,
   disabled,
+  exportDisabled,
   exportRows,
   lookups,
+  failedLookups,
 }: {
   tab: MasterDataTab;
   /** What the table holds — exported as is unless `exportRows` is given. */
   rows: MasterDataRow[];
   /** While the rows are loading or failed to. */
   disabled?: boolean;
+  /** Export alone, while the page cannot yet say which rows it would export. */
+  exportDisabled?: boolean;
   /**
    * Where the table holds only a page, the rows to export instead: every page
    * the current filter matches.
    */
   exportRows?: () => Promise<MasterDataRow[]>;
   lookups: Omit<ImportLookups, "existing" | "countries">;
+  /** Lookups the page failed to load, so the import can say so instead of waiting. */
+  failedLookups?: string[];
 }) {
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -106,7 +106,7 @@ export default function MasterDataTransferButtons({
         variant="outlined"
         startIcon={exporting ? <CircularProgress size={16} color="inherit" /> : <DownloadIcon size={16} />}
         endIcon={<ChevronDownIcon size={16} />}
-        disabled={disabled || exporting}
+        disabled={disabled || exportDisabled || exporting}
         aria-haspopup="menu"
         aria-expanded={menuAnchor ? "true" : undefined}
         onClick={(e) => setMenuAnchor(e.currentTarget)}
@@ -144,7 +144,12 @@ export default function MasterDataTransferButtons({
       {/* Mounted only while open, so the countries request and the whole-table
           read happen for an import and not on every visit to the page. */}
       {importing && (
-        <MasterDataImportDialog tab={tab} lookups={lookups} onClose={() => setImporting(false)} />
+        <MasterDataImportDialog
+          tab={tab}
+          lookups={lookups}
+          failedLookups={failedLookups}
+          onClose={() => setImporting(false)}
+        />
       )}
     </>
   );

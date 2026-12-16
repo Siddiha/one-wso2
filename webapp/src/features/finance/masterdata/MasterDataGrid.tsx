@@ -17,6 +17,7 @@
 import { useMemo } from "react";
 import { Box, Chip, DataGrid, IconButton, Stack, TextField, Tooltip, Typography } from "@wso2/oxygen-ui";
 import {
+  DownloadIcon,
   InfoIcon,
   ListFilterIcon,
   PencilIcon,
@@ -25,6 +26,7 @@ import {
 } from "@wso2/oxygen-ui-icons-react";
 import { FINANCE_GRID_SX } from "../util/financeGridSx";
 import { INITIAL_SORT_FIELD } from "./masterDataForm";
+import { MASTER_DATA_TRANSFER_COPY } from "./masterDataUiText";
 import {
   MASTER_DATA_STATUS,
   type Department,
@@ -374,11 +376,13 @@ const MASTER_DATA_COLUMNS: Record<MasterDataTab, DataGrid.GridColDef[]> = {
 };
 
 /**
- * Column Search and an always-visible search box.
+ * Columns, Column Search, Export View and an always-visible search box.
  *
- * No Export here: the page's own Export, beside "Add New …", writes every
- * field of every row — the grid's would write only the visible columns of
- * the rows it holds, which on the mappings tab is one page.
+ * Export View writes the rows as the grid shows them — narrowed by Column
+ * Search and the search box — for someone who wants just their matches. It
+ * sits beside Column Search and goes with it on a server-paged tab, where
+ * the grid holds one page; the page's own Export, beside "Add New …", is the
+ * whole-table, import-ready file.
  *
  * "Column Search" rather than "Filters": on a reference table you filter a
  * column to find a record, and that label says so directly. The columns
@@ -408,10 +412,16 @@ function MasterDataToolbar({
         }}
       >
         {showColumnSearch && (
-          <DataGrid.FilterPanelTrigger render={<DataGrid.ToolbarButton />}>
-            <ListFilterIcon size={16} style={{ marginRight: 6 }} />
-            Column Search
-          </DataGrid.FilterPanelTrigger>
+          <>
+            <DataGrid.FilterPanelTrigger render={<DataGrid.ToolbarButton />}>
+              <ListFilterIcon size={16} style={{ marginRight: 6 }} />
+              Column Search
+            </DataGrid.FilterPanelTrigger>
+            <DataGrid.ExportCsv render={<DataGrid.ToolbarButton />}>
+              <DownloadIcon size={16} style={{ marginRight: 6 }} />
+              {MASTER_DATA_TRANSFER_COPY.exportView}
+            </DataGrid.ExportCsv>
+          </>
         )}
         <Box sx={{ flex: 1 }} />
         {/* `expanded`, so the field is on screen rather than behind a

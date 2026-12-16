@@ -31,6 +31,7 @@ import { FilterIcon, SearchIcon, XIcon } from "@wso2/oxygen-ui-icons-react";
 import { useAccessToken } from "@hooks/useAccessToken";
 import InvoiceAccountMappingFilters from "../InvoiceAccountMappingFilters";
 import MasterDataScreen from "../MasterDataScreen";
+import { LOOKUP_NAMES } from "../masterDataImportPlan";
 import { MASTER_DATA_SNACK } from "../masterDataUiText";
 import { fetchAllInvoiceAccountMappings } from "../useMasterDataTransfer";
 import {
@@ -165,12 +166,14 @@ export default function InvoiceAccountMappingsPage() {
 
   // Export reads every page the current question matches, not the page on
   // screen: the same filters, search and Show Inactive, with the request's
-  // limit and offset replaced by the fetch's own paging.
+  // limit and offset replaced by the fetch's own paging. Until a chosen cost
+  // type resolves to its id the request leaves that filter out, so Export is
+  // held back rather than writing rows of every cost type.
   const getAccessToken = useAccessToken();
-  const exportRows = useCallback(
-    async () => fetchAllInvoiceAccountMappings(await getAccessToken(), request),
-    [getAccessToken, request],
-  );
+  const exportRows = useCallback(async () => {
+    if (!ready) throw new Error("The cost type filter has not resolved yet.");
+    return fetchAllInvoiceAccountMappings(await getAccessToken(), request);
+  }, [getAccessToken, request, ready]);
 
   /**
    * Back to the first page whenever the question changes.
@@ -208,6 +211,11 @@ export default function InvoiceAccountMappingsPage() {
       mappingAutoComplete={autoComplete.data}
       showGridSearch={false}
       exportRows={exportRows}
+      exportDisabled={!ready}
+      failedLookups={[
+        ...(glCodes.isError ? [LOOKUP_NAMES.glCodes] : []),
+        ...(costTypes.isError ? [LOOKUP_NAMES.costTypes] : []),
+      ]}
       toolbar={
         <>
           {/* Above the table rather than inside the grid's own toolbar, and

@@ -54,9 +54,9 @@ const runImport = vi.fn();
 
 // jsdom's File has no arrayBuffer(), so the read is stood in for; the
 // planning it feeds stays real.
-vi.mock("./masterDataTransfer", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./masterDataTransfer")>()),
-  readTransferFile: async () => grid,
+vi.mock("./masterDataTransferFile", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./masterDataTransferFile")>()),
+  readTransferFile: async () => grid.map((cells, i) => ({ line: i + 1, cells })),
 }));
 vi.mock("./useMasterData", () => ({
   useCountries: () => ({ data: undefined, isError: false }),
@@ -95,7 +95,7 @@ async function upload() {
 describe("MasterDataImportDialog", () => {
   beforeEach(() => {
     runImport.mockReset();
-    runImport.mockResolvedValue({ created: 1, updated: 1, failures: [] });
+    runImport.mockResolvedValue({ created: 1, updated: 1, failures: [], notRun: 0 });
   });
 
   it("shows what the file would do and writes nothing until confirmed", async () => {
@@ -112,8 +112,13 @@ describe("MasterDataImportDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Import 2 changes" }));
 
     expect(runImport).toHaveBeenCalledTimes(1);
-    const kinds = (runImport.mock.calls[0][0] as { kind: string }[]).map((a) => a.kind).sort();
-    expect(kinds).toEqual(["create", "invalid", "update"]);
+    // Handed over in file order — the review list's error-first sort is for reading only.
+    const written = (runImport.mock.calls[0][0] as { line: number; kind: string }[]).map((a) => [a.line, a.kind]);
+    expect(written).toEqual([
+      [2, "update"],
+      [3, "create"],
+      [4, "invalid"],
+    ]);
     // Said in the dialog and again in the snackbar.
     expect(await screen.findAllByText("Import finished: 1 added, 1 updated.")).not.toHaveLength(0);
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
@@ -124,6 +129,7 @@ describe("MasterDataImportDialog", () => {
       created: 0,
       updated: 1,
       failures: [{ line: 3, label: "Figma", message: "Duplicate expense type" }],
+      notRun: 0,
     });
     show();
     await upload();
@@ -131,6 +137,38 @@ describe("MasterDataImportDialog", () => {
 
     expect(await screen.findByText("Duplicate expense type")).toBeInTheDocument();
     expect(screen.getByText(/1 row was refused by the server/)).toBeInTheDocument();
+  });
+
+  it("stops without waiting for a write that never answers, and says which row to check", async () => {
+    runImport.mockImplementation(
+      (_actions: unknown, { signal }: { signal: AbortSignal }) =>
+        new Promise((resolve) =>
+          signal.addEventListener("abort", () =>
+            resolve({ created: 0, updated: 1, failures: [], unconfirmed: { line: 3, label: "Figma" }, notRun: 0 }),
+          ),
+        ),
+    );
+    show();
+    await upload();
+    await userEvent.click(await screen.findByRole("button", { name: "Import 2 changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+    expect(await screen.findByText(/Row 3 \(Figma\) was still waiting for the server/)).toBeInTheDocument();
+  });
+
+  it("says a lookup failed instead of waiting for it", () => {
+    render(
+      <NotificationsProvider>
+        <MasterDataImportDialog
+          tab="expenseTypes"
+          lookups={{}}
+          failedLookups={["expense categories and GL codes"]}
+          onClose={vi.fn()}
+        />
+      </NotificationsProvider>,
+    );
+    expect(screen.getByText(/Could not load expense categories and GL codes/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose File" })).toBeDisabled();
   });
 
   it("waits for the option lists a file is checked against", () => {

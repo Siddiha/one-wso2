@@ -65,6 +65,8 @@ export default function MasterDataScreen({
   showGridSearch = true,
   pagination,
   exportRows,
+  exportDisabled,
+  failedLookups,
 }: {
   tab: MasterDataTab;
   rows: MasterDataRow[];
@@ -86,6 +88,10 @@ export default function MasterDataScreen({
   pagination?: MasterDataPagination;
   /** Where `rows` is one page, every row the current filter matches, for Export. */
   exportRows?: () => Promise<MasterDataRow[]>;
+  /** True while the page cannot yet say which rows Export would write. */
+  exportDisabled?: boolean;
+  /** Option lists the page failed to load, by `LOOKUP_NAMES` name, for the import. */
+  failedLookups?: string[];
 }) {
   // `undefined` = closed. `null` = open for a NEW record. A row = editing it.
   // Three states in one value, because "the add dialog" and "the edit dialog"
@@ -109,7 +115,9 @@ export default function MasterDataScreen({
           rows={rows}
           disabled={loading || Boolean(error)}
           exportRows={exportRows}
+          exportDisabled={exportDisabled}
           lookups={{ glCodes, autoComplete, costTypes, employeeEmails }}
+          failedLookups={failedLookups}
         />
         <Button
           variant="contained"
