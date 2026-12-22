@@ -126,7 +126,7 @@ export default function CallMeddpiccTab({
         {analyseAgain}
       </Stack>
       <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1.5 }}>
-        What was said, by Letter, and whether the customer or WSO2 said it. Play a quote to hear
+        What was said, by Letter, and whether the customer or Choreo Labs said it. Play a quote to hear
         it in the recording.
       </Typography>
 

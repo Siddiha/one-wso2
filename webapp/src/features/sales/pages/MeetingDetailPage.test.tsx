@@ -216,6 +216,17 @@ describe("MeetingDetailPage tabs", () => {
     expect(screen.getByText("smart notes default")).toBeInTheDocument();
   });
 
+  // Older meetings can list a choreolabs.com colleague with the external participants.
+  it("lists choreolabs.com colleagues with Choreo Labs, not with the external participants", () => {
+    state.links = { internalParticipants: "", externalParticipants: "se@choreolabs.com, buyer@customer.example.com" };
+    renderAt("/sales/meetings/7");
+    const ours = screen.getByText("Choreo Labs participants").parentElement as HTMLElement;
+    const theirs = screen.getByText("External participants").parentElement as HTMLElement;
+    expect(within(ours).getByText("se@choreolabs.com")).toBeInTheDocument();
+    expect(within(theirs).queryByText("se@choreolabs.com")).not.toBeInTheDocument();
+    expect(within(theirs).getByText("buyer@customer.example.com")).toBeInTheDocument();
+  });
+
   // The meetings table sends a row here: the call's analysis, at a Letter from a circle.
   it("opens on the MEDDPICC analysis at the Letter the URL names", () => {
     renderAt("/sales/meetings/7?tab=meddpicc&letter=E");

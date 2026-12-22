@@ -88,7 +88,7 @@ export function explainProposal(field: DealField, detail: DealDetail): string[] 
     const roles = proposal.evidence.map(roleOf);
     if (roles.includes("CUSTOMER")) facts.push("At least one quote is the customer's own words.");
     else if (roles.includes("WSO2")) {
-      facts.push("No quote is the customer's own words: this is WSO2's account of the customer, not the customer's.");
+      facts.push("No quote is the customer's own words: this is Choreo Labs' account of the customer, not the customer's.");
     }
   }
   if (groups.length > 1) facts.push("Where sources disagree, the newer one weighs more.");

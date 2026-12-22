@@ -164,7 +164,7 @@ export default function EvidenceItem({
           </Typography>
           {role !== "UNKNOWN" && (
             <Chip
-              label={customer ? "Customer" : "WSO2"}
+              label={customer ? "Customer" : "Choreo Labs"}
               size="small"
               variant="outlined"
               color={customer ? "success" : "default"}
