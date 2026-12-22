@@ -216,15 +216,15 @@ describe("MeetingDetailPage tabs", () => {
     expect(screen.getByText("smart notes default")).toBeInTheDocument();
   });
 
-  // meet-app filed only wso2.com as internal, so a choreolabs.com colleague can come as external.
+  // Older meetings can list a choreolabs.com colleague with the external participants.
   it("lists choreolabs.com colleagues with Choreo Labs, not with the external participants", () => {
-    state.links = { internalParticipants: "", externalParticipants: "joaok@choreolabs.com, eliezer@ailos.example.com" };
+    state.links = { internalParticipants: "", externalParticipants: "se@choreolabs.com, buyer@customer.example.com" };
     renderAt("/sales/meetings/7");
     const ours = screen.getByText("Choreo Labs participants").parentElement as HTMLElement;
     const theirs = screen.getByText("External participants").parentElement as HTMLElement;
-    expect(within(ours).getByText("joaok@choreolabs.com")).toBeInTheDocument();
-    expect(within(theirs).queryByText("joaok@choreolabs.com")).not.toBeInTheDocument();
-    expect(within(theirs).getByText("eliezer@ailos.example.com")).toBeInTheDocument();
+    expect(within(ours).getByText("se@choreolabs.com")).toBeInTheDocument();
+    expect(within(theirs).queryByText("se@choreolabs.com")).not.toBeInTheDocument();
+    expect(within(theirs).getByText("buyer@customer.example.com")).toBeInTheDocument();
   });
 
   // The meetings table sends a row here: the call's analysis, at a Letter from a circle.

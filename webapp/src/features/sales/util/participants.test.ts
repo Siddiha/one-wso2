@@ -27,16 +27,16 @@ describe("isInternalEmail", () => {
   it("does not take a domain that only contains ours", () => {
     expect(isInternalEmail("am@wso2.com.example.net")).toBe(false);
     expect(isInternalEmail("am@notchoreolabs.com")).toBe(false);
-    expect(isInternalEmail("eliezer@ailos.example.com")).toBe(false);
+    expect(isInternalEmail("buyer@customer.example.com")).toBe(false);
     expect(isInternalEmail("choreolabs.com")).toBe(false);
   });
 });
 
 describe("groupParticipants", () => {
   it("moves a choreolabs.com colleague filed as external to ours", () => {
-    expect(groupParticipants("", "joaok@choreolabs.com, eliezer@ailos.example.com, adriano@choreolabs.com")).toEqual({
-      internal: ["joaok@choreolabs.com", "adriano@choreolabs.com"],
-      external: ["eliezer@ailos.example.com"],
+    expect(groupParticipants("", "se@choreolabs.com, buyer@customer.example.com, am@choreolabs.com")).toEqual({
+      internal: ["se@choreolabs.com", "am@choreolabs.com"],
+      external: ["buyer@customer.example.com"],
     });
   });
 

@@ -34,9 +34,9 @@ export function isInternalEmail(email: string): boolean {
 }
 
 /**
- * A meeting's participants, as ours and the customer's. meet-app has filed only wso2.com
- * addresses as internal, so a choreolabs.com colleague can be stored with the external
- * participants: those are moved to ours. The internal list is kept as it is.
+ * A meeting's participants, as ours and the customer's. Meetings from ONE_WSO2_REVOPS_BACKEND_URL
+ * recorded before choreolabs.com counted as internal list those colleagues with the external
+ * participants: they are moved to ours. The internal list is kept as it is.
  */
 export function groupParticipants(
   internal: string | null | undefined,
