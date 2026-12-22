@@ -188,10 +188,13 @@ describe("NextStepsReview", () => {
     renderReview();
 
     const review = await screen.findByRole("region", { name: "Needs your review" });
-    expect(within(review).getByText("Send revised pricing — Amal")).toBeInTheDocument();
-    expect(within(review).getByText("“before Monday”")).toBeInTheDocument();
-    expect(within(review).getByText("Confirm the security owner — Priya")).toBeInTheDocument();
-    expect(within(review).getByText("“who owns the security review”")).toBeInTheDocument();
+    // Each quote sits with its own step, not just somewhere in the review.
+    const pricing = within(review).getByText("Send revised pricing — Amal").parentElement as HTMLElement;
+    const security = within(review).getByText("Confirm the security owner — Priya").parentElement as HTMLElement;
+    expect(within(pricing).getByText("“before Monday”")).toBeInTheDocument();
+    expect(within(pricing).queryByText("“who owns the security review”")).not.toBeInTheDocument();
+    expect(within(security).getByText("“who owns the security review”")).toBeInTheDocument();
+    expect(within(security).queryByText("“before Monday”")).not.toBeInTheDocument();
   });
 
   it("offers Approve all, Edit and Reject only on the fields the user may approve", async () => {
