@@ -79,9 +79,20 @@ export interface NextStepSuggestion {
   appends: boolean;
   confidence: number;
   evidence: EvidenceQuote[];
+  /**
+   * The steps in `value`, in order, each with the quotes it was heard in. Empty for a suggestion
+   * stored before quotes were kept by line, and absent from an older backend: `evidence` then holds them all.
+   */
+  lines?: NextStepSuggestionLine[];
   meetingId: number;
   callStart: string;
   createdAt: string;
+}
+
+/** One step of a suggestion's text, with the quotes behind it. */
+export interface NextStepSuggestionLine {
+  text: string;
+  evidence: EvidenceQuote[];
 }
 
 /** A next step: one task in a lane. */

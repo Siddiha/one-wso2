@@ -72,6 +72,18 @@ function suggestion(overrides: Partial<NextStepSuggestion> = {}): NextStepSugges
   };
 }
 
+function quoteOf(quote: string, offsetSeconds: number, speaker = "Amal Perera") {
+  return {
+    meetingId: 41,
+    meetingTitle: "Acme discovery",
+    callStart: "2026-12-18T10:00:00Z",
+    speaker,
+    quote,
+    offsetSeconds,
+    authorRole: "WSO2" as const,
+  };
+}
+
 /** The AM's two fields and the SE's field each wait on a call suggestion; the user is the AM's. */
 function reviewDeal(overrides: Partial<DealNextSteps> = {}): DealNextSteps {
   const base = deal();
@@ -145,6 +157,46 @@ describe("NextStepsReview", () => {
     expect(within(settled).getByText("Not needed for this opportunity")).toBeInTheDocument();
   });
 
+  it("shows each step of a list with its own quote", async () => {
+    client.deal.mockResolvedValue(
+      reviewDeal({
+        lanes: [
+          lane({
+            fields: [
+              field({
+                suggestion: suggestion({
+                  value: "• Send revised pricing — Amal\n• Confirm the security owner — Priya",
+                  evidence: [
+                    quoteOf("before Monday", 761),
+                    quoteOf("who owns the security review", 1450, "Priya Nair"),
+                  ],
+                  lines: [
+                    { text: "• Send revised pricing — Amal", evidence: [quoteOf("before Monday", 761)] },
+                    {
+                      text: "• Confirm the security owner — Priya",
+                      evidence: [quoteOf("who owns the security review", 1450, "Priya Nair")],
+                    },
+                  ],
+                }),
+              }),
+            ],
+          }),
+          ...reviewDeal().lanes.slice(1),
+        ],
+      }),
+    );
+    renderReview();
+
+    const review = await screen.findByRole("region", { name: "Needs your review" });
+    // Each quote sits with its own step, not just somewhere in the review.
+    const pricing = within(review).getByText("Send revised pricing — Amal").parentElement as HTMLElement;
+    const security = within(review).getByText("Confirm the security owner — Priya").parentElement as HTMLElement;
+    expect(within(pricing).getByText("“before Monday”")).toBeInTheDocument();
+    expect(within(pricing).queryByText("“who owns the security review”")).not.toBeInTheDocument();
+    expect(within(security).getByText("“who owns the security review”")).toBeInTheDocument();
+    expect(within(security).queryByText("“before Monday”")).not.toBeInTheDocument();
+  });
+
   it("offers Approve all, Edit and Reject only on the fields the user may approve", async () => {
     renderReview();
 
@@ -152,6 +204,17 @@ describe("NextStepsReview", () => {
     expect(screen.getByRole("button", { name: "Edit Next Step" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reject the suggestion for Next Steps (Long)" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit SE Next Step" })).not.toBeInTheDocument();
+  });
+
+  it("names who may approve when the user may approve none of it", async () => {
+    const base = reviewDeal();
+    client.deal.mockResolvedValue({ ...base, lanes: base.lanes.map((l) => ({ ...l, canSync: false })) });
+    renderReview();
+
+    expect(
+      await screen.findByText("Waiting for Amal or sena to approve: only a field's owner or the Account Manager can."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Approve all/ })).not.toBeInTheDocument();
   });
 
   it("approves all at once, with the user's own wording and the values as they were read", async () => {

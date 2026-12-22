@@ -57,6 +57,22 @@ const REVIEW_DESCRIPTION =
   "What the call said, next to what Salesforce has. " +
   "Approve all writes the suggestions; edit one first if it isn't right.";
 
+/**
+ * Who may approve what waits, for a user who may not: each waiting field's owner and the
+ * Account Manager, who may approve any field. "Amal Perera or Sena", or "" when none is named.
+ */
+function approvers(lanes: NextStepLaneView[], pending: Pending[]): string {
+  const am = lanes.find((l) => l.lane === "AM")?.owner;
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (const person of [am, ...pending.map((p) => p.lane.owner)]) {
+    if (!person || seen.has(person.email.toLowerCase())) continue;
+    seen.add(person.email.toLowerCase());
+    names.push(personName(person));
+  }
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
+}
+
 /** "AM · Amal Perera": whose field it is. */
 function ownerTag(lane: NextStepLaneView): string {
   return lane.owner ? `${LANE_SHORT[lane.lane]} · ${personName(lane.owner)}` : LANE_SHORT[lane.lane];
@@ -127,6 +143,7 @@ export default function NextStepsReview({ opportunityId }: { opportunityId: stri
   }
   const mine = pending.filter((p) => p.lane.canSync);
   const canApprove = deal.syncEnabled && mine.length > 0;
+  const waitingFor = approvers(deal.lanes, pending);
   // Approve all sends saved wording only, so an editor left open would be lost to it.
   const drafting = mine.some((p) => drafts[p.suggestion.id] !== undefined);
   const notWritten = outcome?.notWritten ?? [];
@@ -199,7 +216,9 @@ export default function NextStepsReview({ opportunityId }: { opportunityId: stri
           {pending.length === 0
             ? `Nothing is waiting for approval.${outcome?.written.length ? " · Approved by you, just now" : ""}`
             : deal.syncEnabled
-              ? "Waiting for the field owners to approve."
+              ? waitingFor
+                ? `Waiting for ${waitingFor} to approve: only a field's owner or the Account Manager can.`
+                : "Waiting for the field owners to approve."
               : ""}
         </Typography>
       )}
@@ -302,6 +321,7 @@ function SuggestionRow({
 }) {
   const { lane, field, suggestion } = pending;
   const lead = leadQuote(suggestion.evidence);
+  const lines = suggestion.lines ?? [];
   const value = edit?.text ?? suggestion.value;
   // Salesforce changed after the user edited: Approve all will not write the edit over it.
   const outdated = edit !== undefined && edit.basedOn !== field.value;
@@ -389,10 +409,27 @@ function SuggestionRow({
           </Stack>
         )}
 
-        {lead && (
-          <Box sx={{ mt: 1 }}>
-            <EvidenceItem quote={lead} />
-          </Box>
+        {lines.length > 1 ? (
+          // A list of steps: each step with its own quote, so every line has its evidence.
+          <Stack spacing={1} sx={{ mt: 1 }}>
+            {lines.map((line, i) => {
+              const quote = leadQuote(line.evidence);
+              return (
+                <Box key={i}>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 0.25 }}>
+                    {line.text.replace(/^•\s*/, "")}
+                  </Typography>
+                  {quote && <EvidenceItem quote={quote} />}
+                </Box>
+              );
+            })}
+          </Stack>
+        ) : (
+          lead && (
+            <Box sx={{ mt: 1 }}>
+              <EvidenceItem quote={lead} />
+            </Box>
+          )
         )}
 
         {!readOnly && editing === null && (
