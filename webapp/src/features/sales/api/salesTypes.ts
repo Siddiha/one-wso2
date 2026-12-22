@@ -36,10 +36,14 @@ export interface Meeting {
   /** Naive datetime string, no zone suffix — always UTC. See util/salesTime. */
   startTime: string;
   endTime: string;
-  /** Comma-separated emails, not an array. Split for display only. */
+  /**
+   * Our own attendees (wso2.com; choreolabs.com too on newer meetings), comma-separated, not
+   * an array. Split for display only, with util/participants' groupParticipants.
+   */
   internalParticipants: string;
   /**
-   * External (non-wso2.com) attendees, comma-separated.
+   * Attendees on any other domain, comma-separated. Older meetings also list choreolabs.com
+   * colleagues here; groupParticipants moves them to ours.
    *
    * Null on meetings recorded before the pipeline captured them — which is NOT the same as
    * a meeting that genuinely had none, and the UI says so rather than showing an empty list

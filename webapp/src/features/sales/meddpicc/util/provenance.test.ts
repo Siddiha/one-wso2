@@ -65,7 +65,7 @@ describe("explainProposal", () => {
   it("says when nothing is the customer's own words, and when Salesforce is empty or agrees", () => {
     const wso2Only = field({ proposal: { value: "Ingrid", rationale: null, confidence: 0.55, evidence: [earlier], pending: true } });
     expect(explainProposal(wso2Only, detail())).toContain(
-      "No quote is the customer's own words: this is WSO2's account of the customer, not the customer's.",
+      "No quote is the customer's own words: this is Choreo Labs' account of the customer, not the customer's.",
     );
     expect(explainProposal(wso2Only, detail())).toContain("The AI's confidence is low (55%).");
     expect(explainProposal(wso2Only, detail())).toContain("Salesforce has nothing for this field, so the suggestion would fill it.");

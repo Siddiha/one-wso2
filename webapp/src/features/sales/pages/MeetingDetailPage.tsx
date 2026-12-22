@@ -50,7 +50,8 @@ import { useRailBadges } from "@components/side-rail/useRailBadges";
 import { dealPath, MEETING_TABS, startSecondOf, type MeetingTab } from "../util/salesPaths";
 import { LETTER_KEYS } from "../meddpicc/util/meddpiccFormat";
 import type { LetterKey } from "../meddpicc/types";
-import { formatDateTime, splitParticipants } from "../util/salesTime";
+import { formatDateTime } from "../util/salesTime";
+import { groupParticipants } from "../util/participants";
 import { hasCallContext, useMeetingCallContext } from "../callContext/api/useCallContext";
 import CallContextCards from "../callContext/components/CallContextCards";
 import { useCallTrackers, useTrackersOn } from "../trackers/api/useTrackers";
@@ -278,8 +279,10 @@ export default function MeetingDetailPage() {
   };
 
   const forbidden = isForbidden(error);
-  const participants = splitParticipants(meeting?.internalParticipants);
-  const externals = splitParticipants(meeting?.externalParticipants);
+  const { internal: participants, external: externals } = groupParticipants(
+    meeting?.internalParticipants,
+    meeting?.externalParticipants,
+  );
   const customer = meeting ? meetingCustomer(meeting) : null;
   const typeLabel = meetingTypeLabel(meeting?.meetingType);
   // The call's opportunity and account, live from the Echo backend; the cards fall back to
@@ -404,7 +407,7 @@ export default function MeetingDetailPage() {
                     )}
 
                     <Divider />
-                    <ParticipantList label="WSO2 participants" emails={participants} />
+                    <ParticipantList label="Choreo Labs participants" emails={participants} />
                     {/* Separated from the internal list rather than merged: on a sales call
                         the question is usually "who was there from the customer", and one
                         combined list of a dozen addresses answers it slowly. */}
