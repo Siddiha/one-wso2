@@ -595,7 +595,7 @@ describe("editing a content", () => {
   it("saves a flight picture as the content's picture", async () => {
     const { user, dialog } = await openEdit();
     await user.click(within(dialog).getByRole("button", { name: "Image library" }));
-    await user.click(within(dialog).getByRole("radio", { name: "Radar" }));
+    await user.click(within(dialog).getByRole("radio", { name: "Night approach" }));
     await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
     expect(mocks.update).toHaveBeenCalledWith({ contentId: 1, payload: { thumbnail: "scene:radar" } });
   });

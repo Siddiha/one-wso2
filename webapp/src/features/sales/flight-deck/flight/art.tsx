@@ -185,7 +185,7 @@ export type Scene = "sunset" | "formation" | "radar" | "deck" | "hud" | "climb" 
 export const SCENES: Scene[] = ["sunset", "formation", "radar", "deck", "hud", "climb", "launch", "break"];
 /** Every picture an admin can choose from the image library. */
 export const PICKABLE_SCENES: Scene[] = [...SCENES, "choreo"];
-export const SCENE_NAME: Record<Scene, string> = { sunset: "Carrier at sunset", formation: "Formation", radar: "Radar", deck: "Flight deck", hud: "Heads-up display", climb: "Climb", launch: "Night launch", break: "Break turn", choreo: "Choreo Labs" };
+export const SCENE_NAME: Record<Scene, string> = { sunset: "Carrier at sunset", formation: "Formation", radar: "Night approach", deck: "Flight deck", hud: "Heads-up display", climb: "Deck crew", launch: "Launch signal", break: "Team celebration", choreo: "Choreo Labs" };
 
 function hash(key: string) {
   let h = 0;

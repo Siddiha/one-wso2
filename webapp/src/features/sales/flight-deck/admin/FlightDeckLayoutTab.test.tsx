@@ -541,11 +541,11 @@ describe("a card's picture and dates", () => {
     const user = userEvent.setup();
     renderTab();
     const dialog = await addPageCard(user);
-    await user.click(within(dialog).getByRole("radio", { name: "Radar" }));
-    expect(within(dialog).getByRole("radio", { name: "Radar" })).toHaveAttribute("aria-checked", "true");
+    await user.click(within(dialog).getByRole("radio", { name: "Night approach" }));
+    expect(within(dialog).getByRole("radio", { name: "Night approach" })).toHaveAttribute("aria-checked", "true");
     await user.click(within(dialog).getByRole("button", { name: "Choose for me" }));
-    expect(within(dialog).getByRole("radio", { name: "Radar" })).toHaveAttribute("aria-checked", "false");
-    await user.click(within(dialog).getByRole("radio", { name: "Night launch" }));
+    expect(within(dialog).getByRole("radio", { name: "Night approach" })).toHaveAttribute("aria-checked", "false");
+    await user.click(within(dialog).getByRole("radio", { name: "Launch signal" }));
     await user.click(within(dialog).getByRole("button", { name: "Add card" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await user.click(publishButton());
