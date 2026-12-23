@@ -27,7 +27,7 @@ import type { MasterDataTab } from "./masterDataTypes";
  * The largest file an import accepts, in bytes: 5 MB, well above any of these
  * tables as an export, so only a file that is not one is refused.
  */
-export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
 
 /** A refusal about the file as a whole, rather than one of its rows. */
 export class MasterDataFileError extends Error {}
