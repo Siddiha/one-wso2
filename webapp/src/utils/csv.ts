@@ -86,8 +86,7 @@ export type CsvTextResult = { ok: true; text: string } | { ok: false; errors: Cs
 export interface CsvRecordsOptions {
   /**
    * Work out the separator from the text: a comma, semicolon, tab or pipe.
-   * Off by default, which reads commas only. Excel writes semicolons on a
-   * plain CSV save in locales that use a decimal comma.
+   * Off by default, which reads commas only.
    */
   detectDelimiter?: boolean;
 }
