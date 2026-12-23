@@ -82,6 +82,16 @@ export type CsvReadResult = { ok: true; rows: CsvRow[] } | { ok: false; errors: 
 /** The text of a CSV file, or the error that stopped it being read. */
 export type CsvTextResult = { ok: true; text: string } | { ok: false; errors: CsvError[] };
 
+/** How `parseCsvRecords` splits a record into cells. */
+export interface CsvRecordsOptions {
+  /**
+   * Work out the separator from the text: a comma, semicolon, tab or pipe.
+   * Off by default, which reads commas only. Excel writes semicolons on a
+   * plain CSV save in locales that use a decimal comma.
+   */
+  detectDelimiter?: boolean;
+}
+
 /** How `parseCsv` matches the header. */
 export interface CsvParseOptions {
   /** Names in `columns`, in any case, that the file may leave out. */
@@ -119,11 +129,13 @@ export function isSpreadsheetError(cell: string): boolean {
  * adds removed from every cell. A cell holding a spreadsheet error code is
  * listed in its record's `errorCells`; one `toCsv` guarded isn't. Blank records are dropped but still
  * counted, so row numbers match a spreadsheet's. Fails on a misplaced or
- * unclosed quote, and on a file with no non-blank record.
+ * unclosed quote, and on a file with no non-blank record. Cells are split on
+ * commas unless `options.detectDelimiter` is set.
  */
-export function parseCsvRecords(text: string): CsvRecordsResult {
+export function parseCsvRecords(text: string, options: CsvRecordsOptions = {}): CsvRecordsResult {
   const parsed = Papa.parse<string[]>(text.startsWith(BOM) ? text.slice(BOM.length) : text, {
-    delimiter: ",",
+    // An empty delimiter has papaparse guess it.
+    delimiter: options.detectDelimiter ? "" : ",",
     skipEmptyLines: false,
   });
   const errors = quoteErrors(parsed.errors);

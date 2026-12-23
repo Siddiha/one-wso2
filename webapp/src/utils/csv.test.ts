@@ -131,6 +131,17 @@ describe("parseCsvRecords", () => {
       errors: [{ rowNumber: 2, message: "Unclosed quote." }],
     });
   });
+
+  it("parseCsvRecords reads commas only unless asked to detect the separator", () => {
+    const text = "a;b;c\r\n1;2;3";
+    expect(parseCsvRecords(text)).toMatchObject({ ok: true, records: [{ cells: ["a;b;c"] }, { cells: ["1;2;3"] }] });
+    for (const sep of [";", "\t", ","]) {
+      expect(parseCsvRecords(text.replaceAll(";", sep), { detectDelimiter: true })).toMatchObject({
+        ok: true,
+        records: [{ cells: ["a", "b", "c"] }, { cells: ["1", "2", "3"] }],
+      });
+    }
+  });
 });
 
 describe("isSpreadsheetError", () => {

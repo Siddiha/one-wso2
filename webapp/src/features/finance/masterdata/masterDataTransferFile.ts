@@ -84,9 +84,9 @@ function fileErrorMessage(errors: CsvError[]): string {
 /**
  * The populated rows of a CSV file, header row included.
  *
- * Headings are left as cells: the import plan matches them with its own,
- * looser `headingKey`. A file with no populated row gives no rows, so the plan
- * can say the file has no data.
+ * Headings are returned as cells, unmatched. A file with no populated row
+ * gives an empty array. The separator is worked out from the file, so one
+ * saved with semicolons or tabs reads the same as one with commas.
  *
  * @throws MasterDataFileError for a file of the wrong type or size, one the
  *   browser cannot read, or one with a misplaced or unclosed quote.
@@ -94,7 +94,7 @@ function fileErrorMessage(errors: CsvError[]): string {
 export async function readSheetRows(file: File): Promise<SheetRow[]> {
   const read = await readCsvText(file, { maxBytes: MAX_IMPORT_FILE_BYTES });
   if (!read.ok) throw new MasterDataFileError(fileErrorMessage(read.errors));
-  const parsed = parseCsvRecords(read.text);
+  const parsed = parseCsvRecords(read.text, { detectDelimiter: true });
   if (!parsed.ok) {
     // Quote errors carry their row; the only file-level one here is an empty file.
     const rowErrors = parsed.errors.filter((e) => e.rowNumber !== null);
@@ -107,7 +107,8 @@ export async function readSheetRows(file: File): Promise<SheetRow[]> {
   const width = parsed.records[0].cells.length;
   return parsed.records.map(({ rowNumber, cells, errorCells }) => {
     const widthMismatch = cells.length < width ? "short" : cells.length > width ? "long" : undefined;
-    const sheetCells = cells.map((c, i): SheetCell => (errorCells.includes(i) ? new SheetCellError(c.trim()) : c));
+    const isError = new Set(errorCells);
+    const sheetCells = cells.map((c, i): SheetCell => (isError.has(i) ? new SheetCellError(c.trim()) : c));
     return { line: rowNumber, cells: sheetCells, ...(widthMismatch ? { widthMismatch } : {}) };
   });
 }

@@ -26,10 +26,9 @@ import type { ExpenseType } from "./masterDataTypes";
 const BOM = String.fromCharCode(0xfeff);
 
 /**
- * A sheet as Master Data wrote it before moving onto @utils/csv: a leading
- * apostrophe on a value starting with a formula character or an apostrophe,
- * LF-free CRLF lines, and a trailing line break. Kept so files exported then
- * are checked to import the same now.
+ * A sheet in the older export format: a BOM, CRLF line endings with a trailing
+ * one, a leading `'` on values starting with a formula character or `'`, and
+ * spreadsheet error codes left unguarded.
  */
 function legacyCsv(sheet: TransferSheet): string {
   const escape = (v: string) => (/^[=+\-@\t\r]/.test(v) || v.startsWith("'") ? `'${v}` : v);
@@ -116,6 +115,22 @@ describe("reading", () => {
     const rows = await readSheetRows(csvFile("ID,Comment\n\n3,a\n,\n\n4,b\n"));
     expect(rows.map((r) => r.line)).toEqual([1, 3, 6]);
   });
+
+  it.each([
+    ["commas", ","],
+    ["semicolons", ";"],
+    ["tabs", "\t"],
+  ])("reads a file saved with %s as the same cells", async (_name, sep) => {
+    const text = ["ID,Status,GL Code", "7,active,62001-004", '8,inactive,"62001-005"'].join("\r\n");
+    const rows = await readSheetRows(csvFile(text.replaceAll(",", sep)));
+    expect(rows.map((r) => r.cells)).toEqual([
+      ["ID", "Status", "GL Code"],
+      ["7", "active", "62001-004"],
+      ["8", "inactive", "62001-005"],
+    ]);
+    expect(rows.every((r) => !r.widthMismatch)).toBe(true);
+  });
+
   it("flags rows with fewer or more values than the header, keeping quoted commas whole", async () => {
     const csv = 'ID,Comment\n3,"Travel, meals"\n4,Travel, meals\n5\n6,\n\n7,ok\n';
     const rows = await readSheetRows(csvFile(csv));
