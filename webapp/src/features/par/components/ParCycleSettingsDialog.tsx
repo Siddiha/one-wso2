@@ -190,14 +190,11 @@ export default function ParCycleSettingsDialog({
                 ariaLabel="PAR cycle end date"
                 value={form.parCycleEndDate}
                 min={form.parCycleStartDate || undefined}
-                error={
-                  (Boolean(form.parCycleEndDate) && form.parCycleEndDate <= form.parCycleStartDate) ||
-                  Boolean(order.parCycleEndDate)
-                }
+                error={Boolean(form.parCycleEndDate) && form.parCycleEndDate <= form.parCycleStartDate}
                 helperText={
                   form.parCycleEndDate && form.parCycleEndDate <= form.parCycleStartDate
                     ? "Must be later than the cycle start date"
-                    : order.parCycleEndDate
+                    : undefined
                 }
                 onChange={set("parCycleEndDate")}
               />

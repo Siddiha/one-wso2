@@ -218,14 +218,11 @@ export default function ParCycleCreationDialog({
                 value={form.parCycleEndDate}
                 min={form.parCycleStartDate || undefined}
                 disabled={!form.parCycleStartDate}
-                error={
-                  (Boolean(form.parCycleEndDate) && form.parCycleEndDate <= form.parCycleStartDate) ||
-                  Boolean(order.parCycleEndDate)
-                }
+                error={Boolean(form.parCycleEndDate) && form.parCycleEndDate <= form.parCycleStartDate}
                 helperText={
                   form.parCycleEndDate && form.parCycleEndDate <= form.parCycleStartDate
                     ? "Must be later than the cycle start date"
-                    : order.parCycleEndDate
+                    : undefined
                 }
                 onChange={set("parCycleEndDate")}
               />

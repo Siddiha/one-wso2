@@ -233,21 +233,20 @@ export default function ParLeadReviewPanel({
   // undefined (loading/error/not-found are handled further down, but hooks
   // must stay unconditional), so the submit/autosave logic guards on it
   // itself rather than relying on an early return to have already happened.
-  // Admin edits are gated by the cycle's own closing date rather than the
-  // lead's feedback deadline.
-  const deadlineDate = isAdminView ? cycle.parCycleEndDate : cycle.parLeadDeadline;
+  const deadlineDate = cycle.parLeadDeadline;
   const deadlinePassed = isDeadlinePassed(deadlineDate);
   const shared = parRatingData?.parLeadStatus === "SHARED";
   // A lead can still save and share after the lead deadline, shown as late, until the hard lead deadline in a
-  // PAR 2.0 cycle (until the cycle closes in a PAR 1.0 one). After it, only PAR admins can. PAR admins' edits stop
-  // at the cycle's end date.
+  // PAR 2.0 cycle (until the cycle closes in a PAR 1.0 one). After it, only PAR admins can. PAR admins can edit
+  // until the cycle is closed, whatever its dates.
   const hardDeadline = showsPar2 ? cycle.parLeadHardDeadline : undefined;
   const hardDeadlinePassed = !isAdminView && hardDeadline !== undefined && isDeadlinePassed(hardDeadline);
-  const editingClosed = cycle.parCycleStatus === "CLOSED" || (isAdminView ? deadlinePassed : hardDeadlinePassed);
+  const editingClosed = cycle.parCycleStatus === "CLOSED" || hardDeadlinePassed;
   const leadLate = !isAdminView && !shared && deadlinePassed && !hardDeadlinePassed;
   const specialRatingClosed =
     !isAdminView && Boolean(cycle.parSpecialRatingDeadline) && isDeadlinePassed(cycle.parSpecialRatingDeadline!);
-  const readOnly = isAdminView ? !adminForceEdit : shared || editingClosed;
+  // A PAR admin's unlocked editing ends too once the cycle is closed, as when it's closed while they're editing.
+  const readOnly = isAdminView ? !adminForceEdit || editingClosed : shared || editingClosed;
   const savedLeadComment = decodeParComment(parRatingData?.parLeadComment);
   const savedAdminComment = decodeParComment(parRatingData?.parAdminComment);
 
@@ -492,6 +491,7 @@ export default function ParLeadReviewPanel({
     specialRating !== toSpecialRatingUi(parRatingData.parSpecialRating) ||
     evidenceLinks !== savedEvidenceLinks;
 
+  // PAR admins get no draft or share reminder: their edits have no deadline before the cycle closes.
   const statusAlert = readOnly || shared ? (
     <Alert severity={shared ? "success" : "info"}>
       {shared ? "Lead's feedback is shared with the employee" : "Lead's feedback is not shared with the employee"}
@@ -502,21 +502,15 @@ export default function ParLeadReviewPanel({
       {showsPar2 ? "self-review" : "PAR"} by the deadline, so their rating is {missedDeadlineRating}. There's
       nothing for you to submit.
     </Alert>
-  ) : parRatingData.parLeadStatus === "DRAFT" ? (
+  ) : isAdminView ? null : parRatingData.parLeadStatus === "DRAFT" ? (
     <Alert severity="warning">
       You have saved your PAR as a draft.
       {/* Once late, the late note below says until when. */}
-      {isAdminView
-        ? ` Please share before the cycle ends: ${formatShortDate(deadlineDate)}.`
-        : leadLate
-          ? ""
-          : ` Please share on or before the deadline: ${formatShortDate(deadlineDate)}.`}
+      {leadLate ? "" : ` Please share on or before the deadline: ${formatShortDate(deadlineDate)}.`}
     </Alert>
   ) : leadLate ? null : (
     <Alert severity="info">
-      {isAdminView
-        ? `Please share the lead's feedback before the cycle ends: ${formatShortDate(deadlineDate)}.`
-        : `Please share the lead's feedback before the deadline: ${formatShortDate(deadlineDate)}.`}
+      {`Please share the lead's feedback before the deadline: ${formatShortDate(deadlineDate)}.`}
     </Alert>
   );
 
@@ -574,11 +568,6 @@ export default function ParLeadReviewPanel({
         <Box display="flex" alignItems="center" justifyContent="space-between" gap={2}>
           <Box flex={1}>
             {statusAlert}
-            {isAdminView && deadlinePassed && !shared && (
-              <Alert severity="error" sx={{ mt: 1.5 }}>
-                The cycle ended on: {formatShortDate(deadlineDate)}.
-              </Alert>
-            )}
             {leadLate && (
               <Alert severity="error" sx={{ mt: 1.5 }}>
                 The lead review deadline passed on {formatShortDate(deadlineDate)}.{" "}

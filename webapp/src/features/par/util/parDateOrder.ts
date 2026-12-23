@@ -20,13 +20,13 @@ export type OrderedDateField =
   | "parLeadDeadline"
   | "parLeadHardDeadline"
   | "parF2FDeadline"
-  | "parEvaluationEndDate"
-  | "parCycleEndDate";
+  | "parEvaluationEndDate";
 
 // A PAR 2.0 cycle's dates in their order, each strictly after the one before, as the backend's
-// validateDateOrder checks them, by the names the cycle dialogs give them. A department's own self-review
-// deadline may fall after the 360° deadline (departmentDeadlinesProblem), and the Top 5%/20% deadline isn't
-// in it.
+// validateDateOrder checks them, by the names the cycle dialogs give them. The cycle start and end are the
+// half-year being reviewed, so they aren't in it: the evaluation may close after the cycle end. A department's
+// own self-review deadline may fall after the 360° deadline (departmentDeadlinesProblem), and the Top 5%/20%
+// deadline isn't in it.
 const DATE_ORDER: { field: OrderedDateField; name: string }[] = [
   { field: "parEmployeeDeadline", name: "the employee PAR deadline" },
   { field: "parThreeSixtyRatingDeadline", name: "the 360° feedback deadline" },
@@ -34,7 +34,6 @@ const DATE_ORDER: { field: OrderedDateField; name: string }[] = [
   { field: "parLeadHardDeadline", name: "the hard lead deadline" },
   { field: "parF2FDeadline", name: "the PAR F2F deadline" },
   { field: "parEvaluationEndDate", name: "the PAR evaluation closing date" },
-  { field: "parCycleEndDate", name: "the cycle end date" },
 ];
 
 /** For each date of a PAR 2.0 cycle that isn't after the one before it, the message for its field. A date not

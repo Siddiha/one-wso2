@@ -28,4 +28,10 @@ describe("dateOrderProblems", () => {
     ).toEqual({ parF2FDeadline: "Must be later than the lead's feedback deadline" });
     expect(dateOrderProblems({})).toEqual({});
   });
+
+  it("ends at the evaluation closing date", () => {
+    // The cycle start and end are the half-year being reviewed: the evaluation may close after the cycle end.
+    const dates = { parF2FDeadline: "2027-07-25", parEvaluationEndDate: "2027-07-31", parCycleEndDate: "2027-06-30" };
+    expect(dateOrderProblems(dates)).toEqual({});
+  });
 });

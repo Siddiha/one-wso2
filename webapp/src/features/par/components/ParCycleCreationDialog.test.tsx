@@ -194,10 +194,11 @@ describe("ParCycleCreationDialog: a PAR 2.0 cycle's date order", () => {
     expect(screen.getByText("Must be later than the PAR F2F deadline")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("PAR F2F deadline"), { target: { value: "2027-07-25" } });
 
-    fireEvent.change(screen.getByLabelText("PAR cycle end date"), { target: { value: "2027-07-31" } });
-    expect(screen.getByText("Must be later than the PAR evaluation closing date")).toBeInTheDocument();
-    expect(start()).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("PAR cycle end date"), { target: { value: "2027-08-31" } });
+    expect(screen.queryByText(/Must be later than/)).not.toBeInTheDocument();
+    expect(start()).toBeEnabled();
+
+    // The cycle start and end are the half-year being reviewed: the evaluation may close after the cycle end.
+    fireEvent.change(screen.getByLabelText("PAR cycle end date"), { target: { value: "2027-06-30" } });
     expect(screen.queryByText(/Must be later than/)).not.toBeInTheDocument();
     expect(start()).toBeEnabled();
   });
