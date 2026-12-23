@@ -35,7 +35,8 @@ import {
   TableRow,
   Typography,
 } from "@wso2/oxygen-ui";
-import { UploadIcon } from "@wso2/oxygen-ui-icons-react";
+import { DownloadIcon } from "@wso2/oxygen-ui-icons-react";
+import FilePickButton from "@components/file-pick-button/FilePickButton";
 import { useNotifications } from "@context/notifications/NotificationsContext";
 import {
   LOOKUP_NAMES,
@@ -46,11 +47,14 @@ import {
   type ImportPlan,
   type LookupName,
 } from "./masterDataImportPlan";
-import { MasterDataFileError, readCsvFile } from "./masterDataTransferFile";
+import { MasterDataFileError, readSheetRows } from "./masterDataTransferFile";
 import { MASTER_DATA_TRANSFER_COPY as COPY } from "./masterDataUiText";
 import { useCountries } from "./useMasterData";
 import { useFetchWholeTable, useRunImport, type ImportOutcome } from "./useMasterDataTransfer";
 import { MASTER_DATA_LABELS, type MasterDataTab } from "./masterDataTypes";
+
+/** The file types the Choose File buttons offer. */
+const CSV_ACCEPT = ".csv,text/csv";
 
 /** Where the dialog is: choosing a file, reading it, reviewing the plan, writing it, or done. */
 type Step =
@@ -115,7 +119,6 @@ export default function MasterDataImportDialog({
   onClose: () => void;
 }) {
   const [step, setStep] = useState<Step>({ name: "choose" });
-  const inputRef = useRef<HTMLInputElement>(null);
   const stopRef = useRef<AbortController | null>(null);
   // Leaving the page mid-import — Back, or another link — unmounts the dialog
   // and its Stop button with it, so the run is stopped here rather than left
@@ -142,12 +145,11 @@ export default function MasterDataImportDialog({
   const busy = step.name === "reading" || step.name === "running";
 
   /** Reads the chosen file and the current records, and plans the import. */
-  const handleFile = async (file: File | undefined) => {
-    if (!file) return;
+  const handleFile = async (file: File) => {
     setStep({ name: "reading" });
     try {
       const [rows, existing] = await Promise.all([
-        readCsvFile(file),
+        readSheetRows(file),
         fetchWholeTable().catch(() => {
           throw new MasterDataFileError(COPY.loadFailed);
         }),
@@ -195,25 +197,6 @@ export default function MasterDataImportDialog({
     setStep((prev) => (prev.name === "running" ? { ...prev, stopping: true } : prev));
   };
 
-  /** Opens the file picker. */
-  const pickAnother = () => {
-    // Cleared so picking the same file again — after fixing it — still fires.
-    if (inputRef.current) inputRef.current.value = "";
-    inputRef.current?.click();
-  };
-
-  /** The hidden file input the Choose File buttons open. */
-  const fileInput = (
-    <input
-      ref={inputRef}
-      type="file"
-      hidden
-      accept=".csv,text/csv"
-      aria-label={COPY.choose}
-      onChange={(e) => void handleFile(e.target.files?.[0])}
-    />
-  );
-
   return (
     <Dialog
       open
@@ -224,8 +207,6 @@ export default function MasterDataImportDialog({
     >
       <DialogTitle id="master-data-import-title">{COPY.title(MASTER_DATA_LABELS[tab])}</DialogTitle>
       <DialogContent dividers>
-        {fileInput}
-
         {(step.name === "choose" || step.name === "reading") && (
           <Stack gap={2}>
             <Typography variant="body2" color="text.secondary">
@@ -334,9 +315,14 @@ export default function MasterDataImportDialog({
             )}
             {step.name === "review" || step.name === "running" ? (
               <>
-                <Button variant="outlined" onClick={pickAnother} disabled={busy}>
+                <FilePickButton
+                  variant="outlined"
+                  accept={CSV_ACCEPT}
+                  onPick={(file) => void handleFile(file)}
+                  disabled={busy}
+                >
                   {COPY.chooseAnother}
-                </Button>
+                </FilePickButton>
                 <Button
                   variant="contained"
                   disabled={busy || step.plan.counts.create + step.plan.counts.update === 0}
@@ -347,14 +333,15 @@ export default function MasterDataImportDialog({
                 </Button>
               </>
             ) : (
-              <Button
+              <FilePickButton
                 variant="contained"
-                startIcon={<UploadIcon size={16} />}
-                onClick={pickAnother}
+                accept={CSV_ACCEPT}
+                startIcon={<DownloadIcon size={16} />}
+                onPick={(file) => void handleFile(file)}
                 disabled={busy || missingLookupNames.length > 0}
               >
                 {COPY.choose}
-              </Button>
+              </FilePickButton>
             )}
           </>
         )}

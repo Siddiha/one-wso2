@@ -18,11 +18,11 @@ import { useState } from "react";
 import { Button, CircularProgress } from "@wso2/oxygen-ui";
 import { DownloadIcon, UploadIcon } from "@wso2/oxygen-ui-icons-react";
 import { useNotifications } from "@context/notifications/NotificationsContext";
-import { saveBlob } from "@utils/saveFile";
+import { downloadCsv } from "@utils/csv";
 import MasterDataImportDialog from "./MasterDataImportDialog";
 import type { ImportLookups, LookupName } from "./masterDataImportPlan";
 import { toTransferSheet } from "./masterDataTransferColumns";
-import { csvFileName, toCsv } from "./masterDataTransferFile";
+import { csvFileName } from "./masterDataTransferFile";
 import { MASTER_DATA_TRANSFER_COPY as COPY } from "./masterDataUiText";
 import type { MasterDataRow, MasterDataTab } from "./masterDataTypes";
 
@@ -63,7 +63,7 @@ export default function MasterDataTransferButtons({
     setExporting(true);
     try {
       const sheet = toTransferSheet(tab, exportRows ? await exportRows() : rows);
-      saveBlob(new Blob([toCsv(sheet)], { type: "text/csv;charset=utf-8" }), csvFileName(tab));
+      downloadCsv(csvFileName(tab), sheet.headers, sheet.rows);
     } catch {
       showError(COPY.exportFailed);
     } finally {
@@ -75,7 +75,7 @@ export default function MasterDataTransferButtons({
     <>
       <Button
         variant="outlined"
-        startIcon={exporting ? <CircularProgress size={16} color="inherit" /> : <DownloadIcon size={16} />}
+        startIcon={exporting ? <CircularProgress size={16} color="inherit" /> : <UploadIcon size={16} />}
         disabled={disabled || exportDisabled || exporting}
         onClick={() => void handleExport()}
       >
@@ -83,7 +83,7 @@ export default function MasterDataTransferButtons({
       </Button>
       <Button
         variant="outlined"
-        startIcon={<UploadIcon size={16} />}
+        startIcon={<DownloadIcon size={16} />}
         disabled={disabled}
         onClick={() => setImporting(true)}
       >

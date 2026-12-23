@@ -171,11 +171,7 @@ export const MASTER_DATA_TRANSFER_COPY = {
   rowLabel: (line: number) => `Row ${line}`,
   /** Why a whole file is refused. */
   file: {
-    notCsv: "Upload a .csv file. In Excel, use File → Save As → CSV UTF-8.",
-    tooLarge: (mb: number) => `The file is over ${mb} MB.`,
-    unclosedQuote: (row?: number) =>
-      `The CSV has a quoted value that never closes${row !== undefined ? ` (row ${row})` : ""}. ` +
-      "Fix the quotes and try again.",
+    badRow: (row: number, problem: string) => `Row ${row}: ${problem} Fix the file and try again.`,
     noData: "The file has no data.",
     noRows: "The file has headers but no rows.",
     tooManyRows: (rows: number, max: number) =>

@@ -56,7 +56,7 @@ const runImport = vi.fn();
 // planning it feeds stays real.
 vi.mock("./masterDataTransferFile", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./masterDataTransferFile")>()),
-  readCsvFile: async () => grid.map((cells, i) => ({ line: i + 1, cells })),
+  readSheetRows: async () => grid.map((cells, i) => ({ line: i + 1, cells })),
 }));
 vi.mock("./useMasterData", () => ({
   useCountries: () => ({ data: undefined, isError: false }),
@@ -88,7 +88,8 @@ function show() {
 }
 
 async function upload() {
-  const input = screen.getByLabelText("Choose File") as HTMLInputElement;
+  // The Choose File button's own hidden input.
+  const input = document.querySelector('input[type="file"]') as HTMLInputElement;
   await userEvent.upload(input, new File(["x"], "types.csv"));
 }
 

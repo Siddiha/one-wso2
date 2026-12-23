@@ -18,20 +18,27 @@
 // (jsdom's File and Blob have no text() or arrayBuffer(); Node's do.)
 
 import { describe, expect, it } from "vitest";
-import Papa from "papaparse";
-import { importHeadings, toTransferSheet } from "./masterDataTransferColumns";
-import {
-  MasterDataFileError,
-  SheetCellError,
-  csvFileName,
-  escapeCsvText,
-  readCsvFile,
-  toCsv,
-  unescapeCsvText,
-} from "./masterDataTransferFile";
+import { toCsv } from "@utils/csv";
+import { importHeadings, type TransferSheet, toTransferSheet } from "./masterDataTransferColumns";
+import { MasterDataFileError, SheetCellError, csvFileName, readSheetRows } from "./masterDataTransferFile";
 import type { ExpenseType } from "./masterDataTypes";
 
 const BOM = String.fromCharCode(0xfeff);
+
+/**
+ * A sheet as Master Data wrote it before moving onto @utils/csv: a leading
+ * apostrophe on a value starting with a formula character or an apostrophe,
+ * LF-free CRLF lines, and a trailing line break. Kept so files exported then
+ * are checked to import the same now.
+ */
+function legacyCsv(sheet: TransferSheet): string {
+  const escape = (v: string) => (/^[=+\-@\t\r]/.test(v) || v.startsWith("'") ? `'${v}` : v);
+  const field = (v: string) => {
+    const safe = escape(v);
+    return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  };
+  return `${BOM}${[sheet.headers, ...sheet.rows].map((r) => r.map(field).join(",")).join("\r\n")}\r\n`;
+}
 
 const lucid: ExpenseType = {
   id: 7,
@@ -70,23 +77,7 @@ describe("columns", () => {
   });
 });
 
-describe("writing", () => {
-  it.each(["=SUM(1)", "+1", "-1", "@cmd", "\tx", "'=notes", "'quoted", "plain"])(
-    "escapes %j so a spreadsheet will not run it, and reads it back unchanged",
-    (value) => {
-      const escaped = escapeCsvText(value);
-      expect(/^[=+\-@\t\r]/.test(escaped)).toBe(false);
-      expect(unescapeCsvText(escaped)).toBe(value);
-    },
-  );
-
-  it("quotes fields and starts with a BOM", () => {
-    const csv = toCsv({ headers: ["A", "B"], rows: [["=SUM(1)", 'say "hi", twice']] });
-    expect(csv.startsWith(BOM)).toBe(true);
-    const parsed = Papa.parse<string[]>(csv.slice(1), { skipEmptyLines: true }).data;
-    expect(parsed[1]).toEqual(["'=SUM(1)", 'say "hi", twice']);
-  });
-
+describe("file name", () => {
   it("names the file with the local date", () => {
     expect(csvFileName("expenseTypes", new Date(2026, 11, 16, 23, 30))).toBe(
       "master-data-expense-types-2026-12-16.csv",
@@ -95,15 +86,39 @@ describe("writing", () => {
 });
 
 describe("reading", () => {
-  it("reads its own export back as written, apostrophes included", async () => {
-    const sheet = { headers: ["ID", "Expense Type Description"], rows: [["7", "'=notes"], ["8", "=cmd"]] };
-    const rows = await readCsvFile(csvFile(toCsv(sheet)));
-    expect(rows.map((r) => r.cells)).toEqual([sheet.headers, ...sheet.rows]);
+  /** Values a guard or a list cell could get wrong on the way back in. */
+  const tricky: TransferSheet = {
+    headers: ["ID", "Expense Type Description", "Engagement Codes"],
+    rows: [
+      ["7", "'=notes", "SAL-GEN, RND-GEN"],
+      ["8", "=cmd", ""],
+      ["9", "+1", "MKT-REG_A\n  F-EVT"],
+      ["10", "'quoted", "-x"],
+      ["11", 'say "hi", twice', "@ref"],
+      ["12", " trailing ", "\tx"],
+      ["13", "#N/A", "plain"],
+    ],
+  };
+
+  it("reads an export back as written, apostrophes and spreadsheet error text included", async () => {
+    const rows = await readSheetRows(csvFile(toCsv(tricky.headers, tricky.rows)));
+    expect(rows.map((r) => r.cells)).toEqual([tricky.headers, ...tricky.rows]);
   });
 
+  it("reads a file exported before the move to @utils/csv the same way", async () => {
+    const before = tricky.rows.filter(([id]) => id !== "13");
+    const rows = await readSheetRows(csvFile(legacyCsv({ ...tricky, rows: before })));
+    expect(rows.map((r) => r.cells)).toEqual([tricky.headers, ...before]);
+    expect(rows.every((r) => !r.widthMismatch)).toBe(true);
+  });
+
+  it("keeps the spreadsheet's row numbers across blank lines", async () => {
+    const rows = await readSheetRows(csvFile("ID,Comment\n\n3,a\n,\n\n4,b\n"));
+    expect(rows.map((r) => r.line)).toEqual([1, 3, 6]);
+  });
   it("flags rows with fewer or more values than the header, keeping quoted commas whole", async () => {
     const csv = 'ID,Comment\n3,"Travel, meals"\n4,Travel, meals\n5\n6,\n\n7,ok\n';
-    const rows = await readCsvFile(csvFile(csv));
+    const rows = await readSheetRows(csvFile(csv));
     expect(rows.map((r) => [r.line, r.widthMismatch])).toEqual([
       [1, undefined],
       [2, undefined],
@@ -116,16 +131,25 @@ describe("reading", () => {
   });
 
   it("reads a spreadsheet error code as an error, not as text", async () => {
-    const rows = await readCsvFile(csvFile("ID,Expense Type Description\n7,#N/A\n8,\n"));
+    const rows = await readSheetRows(csvFile("ID,Expense Type Description\n7,#N/A\n8,\n"));
     expect(rows[1].cells[1]).toEqual(new SheetCellError("#N/A"));
     expect(rows[2].cells[1]).toBe("");
   });
 
   it("refuses an unclosed quote", async () => {
-    await expect(readCsvFile(csvFile('a,"b\n1,2'))).rejects.toThrow(/never closes/);
+    await expect(readSheetRows(csvFile('a,"b\n1,2'))).rejects.toThrow(/Row 1: Unclosed quote/);
+  });
+
+  it("gives no rows for an empty file, for the plan to say it has no data", async () => {
+    expect(await readSheetRows(csvFile(`${BOM}\n,\n`))).toEqual([]);
+  });
+
+  it("refuses a file over the size limit before reading it", async () => {
+    const big = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "types.csv");
+    await expect(readSheetRows(big)).rejects.toThrow(MasterDataFileError);
   });
 
   it("refuses a file that is not a CSV before reading it", async () => {
-    await expect(readCsvFile(csvFile("x", "types.xlsx"))).rejects.toThrow(MasterDataFileError);
+    await expect(readSheetRows(csvFile("x", "types.xlsx"))).rejects.toThrow(MasterDataFileError);
   });
 });
